@@ -1,6 +1,6 @@
-<img src="logo.png" align="right" width="128" alt="Markdown4D logo"/>
-
 # Markdown4D
+
+<img src="logo.png" align="right" width="128" alt="Markdown4D logo"/>
 
 Markdown4D is a CommonMark / GFM markdown library written in Delphi. It parses
 markdown into a typed AST, renders HTML, writes markdown back out, and ships
