@@ -28,6 +28,9 @@ type
     class function WidenOverCutInlines(const Node: IMarkdownNode;
                                        const Range: TMarkdownSegment): TMarkdownSegment; static;
     class function IsCut(const Element, Range: TMarkdownSegment): Boolean; static;
+    class function WidenOverWikiLinks(const Node: IMarkdownNode;
+                                      const Range: TMarkdownSegment): TMarkdownSegment; static;
+    class function CoversShownText(const WikiLink: IMarkdownNode; const Range: TMarkdownSegment): Boolean; static;
     // Where a display formula block ends in Source together with the line that
     // closes it; a block left open ends where its segment does.
     class function MathBlockEnd(const Source: string; const Block: IMarkdownNode): Integer; static;
@@ -58,6 +61,7 @@ begin
   var Range := WidenOverTables(Document, Selection);
   Range := WidenOverMathBlocks(Source, Document, Range);
   Range := WidenOverCutInlines(Document, Range);
+  Range := WidenOverWikiLinks(Document, Range);
 
   if SpansLines(Source, Range) then
     Range := WholeLines(Source, Range)
@@ -172,6 +176,45 @@ begin
 
     Result := WidenOverCutInlines(Child, Result);
   end;
+end;
+
+// A wiki link shows its target or the text after the pipe, and neither sits
+// right inside a pair of brackets the way the text of a link does. A selection
+// of all it shows takes the link whole, as it does for any other link.
+class function TMarkdownSelectedSource.WidenOverWikiLinks(const Node: IMarkdownNode;
+  const Range: TMarkdownSegment): TMarkdownSegment;
+begin
+  Result := Range;
+  if Node = nil then
+    Exit;
+
+  for var Index := 0 to Node.ChildCount - 1 do
+  begin
+    const Child = Node.Children[Index];
+    const IsSelectedWikiLink = (Supports(Child, IMarkdownWikiLink) and CoversShownText(Child, Result));
+    if IsSelectedWikiLink then
+    begin
+      const Element = Child.Segment;
+      Result := TMarkdownSegment.Create(Min(Result.StartOffset, Element.StartOffset),
+                                        Max(Result.EndOffset, Element.EndOffset));
+    end
+    else
+    begin
+      Result := WidenOverWikiLinks(Child, Result);
+    end;
+  end;
+end;
+
+class function TMarkdownSelectedSource.CoversShownText(const WikiLink: IMarkdownNode;
+  const Range: TMarkdownSegment): Boolean;
+begin
+  Result := False;
+  if WikiLink.ChildCount = 0 then
+    Exit;
+
+  const Shown = WikiLink.Children[0].Segment;
+  const IsMapped = (Shown.StartOffset > 0);
+  Result := (IsMapped and (Range.StartOffset <= Shown.StartOffset) and (Range.EndOffset >= Shown.EndOffset));
 end;
 
 // The range covers part of the element and something outside it.

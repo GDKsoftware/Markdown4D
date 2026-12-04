@@ -5,6 +5,7 @@ unit Markdown4D;
 interface
 
 uses
+  System.Generics.Collections,
   Markdown4D.Defines,
   Markdown4D.Ast.Interfaces,
   Markdown4D.Extensions.Interfaces,
@@ -18,11 +19,20 @@ type
       // rendering someone else's document needs. Unsafe reproduces the
       // specification byte for byte and trusts the input.
       TRenderMode = (Safe, Unsafe);
+    const
+      // The dialects take the bits below this one in the key of a pipeline
+      // with extensions.
+      ExtensionKeyBase = 1 shl 8;
     class var
       FPipelines: array[TMarkdownDialect, TRenderMode] of IMarkdownPipeline;
+      FExtendedPipelines: TDictionary<Integer, IMarkdownPipeline>;
       FLock: TObject;
-    class function PipelineFor(const Dialect: TMarkdownDialect; const Mode: TRenderMode): IMarkdownPipeline;
-    class function BuildPipeline(const Dialect: TMarkdownDialect; const Mode: TRenderMode): IMarkdownPipeline;
+    class function PipelineFor(const Dialect: TMarkdownDialect;
+                               const Mode: TRenderMode): IMarkdownPipeline; overload;
+    class function BuildPipeline(const Dialect: TMarkdownDialect; const Mode: TRenderMode;
+                                 const Extensions: TMarkdownSyntaxExtensions): IMarkdownPipeline;
+    class function ExtendedPipelineKey(const Dialect: TMarkdownDialect;
+                                       const Extensions: TMarkdownSyntaxExtensions): Integer;
 
   public
     class constructor Create;
@@ -40,7 +50,16 @@ type
     // documents the application trusts, or when the result passes through an
     // HTML sanitizer afterwards.
     class function ToUnsafeHtml(const Source: string; const Dialect: TMarkdownDialect = TMarkdownDialect.CommonMark): string;
-    class function Parse(const Source: string; const Dialect: TMarkdownDialect = TMarkdownDialect.CommonMark): IMarkdownDocument;
+    class function Parse(const Source: string;
+                         const Dialect: TMarkdownDialect = TMarkdownDialect.CommonMark): IMarkdownDocument; overload;
+    // Parses with syntax the dialect leaves out, such as wiki links.
+    class function Parse(const Source: string; const Dialect: TMarkdownDialect;
+                         const Extensions: TMarkdownSyntaxExtensions): IMarkdownDocument; overload;
+    // The shared pipeline of a dialect with these extensions on top, safe the
+    // way ToHtml is. It is what a viewer parses with when its SyntaxExtensions
+    // are set, and it serves any thread.
+    class function PipelineFor(const Dialect: TMarkdownDialect;
+                               const Extensions: TMarkdownSyntaxExtensions): IMarkdownPipeline; overload;
     class function ToMarkdown(const Document: IMarkdownDocument): string;
     class function CreateIncrementalParser(const Dialect: TMarkdownDialect = TMarkdownDialect.CommonMark): IMarkdownIncrementalParser;
   end;
@@ -52,16 +71,19 @@ uses
   Markdown4D.Pipeline,
   Markdown4D.Pipeline.Configuration,
   Markdown4D.Renderer.Html,
+  Markdown4D.Extensions.WikiLinks,
   Markdown4D.Parser.Incremental,
   Markdown4D.Writer.Markdown;
 
 class constructor TMarkdown.Create;
 begin
   FLock := TObject.Create;
+  FExtendedPipelines := TDictionary<Integer, IMarkdownPipeline>.Create;
 end;
 
 class destructor TMarkdown.Destroy;
 begin
+  FExtendedPipelines.Free;
   FLock.Free;
 end;
 
@@ -94,6 +116,46 @@ begin
   Result := PipelineFor(Dialect, TRenderMode.Safe).Parse(Source);
 end;
 
+class function TMarkdown.Parse(const Source: string; const Dialect: TMarkdownDialect;
+                               const Extensions: TMarkdownSyntaxExtensions): IMarkdownDocument;
+begin
+  Result := PipelineFor(Dialect, Extensions).Parse(Source);
+end;
+
+class function TMarkdown.PipelineFor(const Dialect: TMarkdownDialect;
+                                     const Extensions: TMarkdownSyntaxExtensions): IMarkdownPipeline;
+begin
+  if Extensions = [] then
+  begin
+    Result := PipelineFor(Dialect, TRenderMode.Safe);
+    Exit;
+  end;
+
+  const Key = ExtendedPipelineKey(Dialect, Extensions);
+
+  TMonitor.Enter(FLock);
+  try
+    if not FExtendedPipelines.TryGetValue(Key, Result) then
+    begin
+      Result := BuildPipeline(Dialect, TRenderMode.Safe, Extensions);
+      FExtendedPipelines.Add(Key, Result);
+    end;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+end;
+
+class function TMarkdown.ExtendedPipelineKey(const Dialect: TMarkdownDialect;
+                                             const Extensions: TMarkdownSyntaxExtensions): Integer;
+begin
+  Result := Ord(Dialect);
+
+  for var Extension in Extensions do
+  begin
+    Result := Result or (ExtensionKeyBase shl Ord(Extension));
+  end;
+end;
+
 class function TMarkdown.PipelineFor(const Dialect: TMarkdownDialect; const Mode: TRenderMode): IMarkdownPipeline;
 begin
   // The fast path reads the reference without holding the lock, so it carries a
@@ -112,7 +174,7 @@ begin
   TMonitor.Enter(FLock);
   try
     if FPipelines[Dialect, Mode] = nil then
-      FPipelines[Dialect, Mode] := BuildPipeline(Dialect, Mode);
+      FPipelines[Dialect, Mode] := BuildPipeline(Dialect, Mode, []);
 
     Result := FPipelines[Dialect, Mode];
   finally
@@ -120,7 +182,8 @@ begin
   end;
 end;
 
-class function TMarkdown.BuildPipeline(const Dialect: TMarkdownDialect; const Mode: TRenderMode): IMarkdownPipeline;
+class function TMarkdown.BuildPipeline(const Dialect: TMarkdownDialect; const Mode: TRenderMode;
+                                       const Extensions: TMarkdownSyntaxExtensions): IMarkdownPipeline;
 begin
   var Builder := TMarkdownPipeline.Create.UseCommonMark;
 
@@ -131,6 +194,9 @@ begin
   const IsUnsafe = (Mode = TRenderMode.Unsafe);
   if IsUnsafe then
     Builder := Builder.UnsafeHtml.UnsafeLinks;
+
+  if TMarkdownSyntaxExtension.WikiLinks in Extensions then
+    Builder := Builder.Use(TWikiLinkExtension.Create);
 
   Result := Builder.Build;
 end;

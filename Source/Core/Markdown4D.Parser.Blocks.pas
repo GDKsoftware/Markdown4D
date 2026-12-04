@@ -88,6 +88,7 @@ type
       FCurrentLine: TSourceLine;
       FThematicBreakScan: TThematicBreakScan;
       FMathEnabled: Boolean;
+      FKeepsWikiLinks: Boolean;
     class function HasMathBlockParser(const Configuration: TMarkdownPipelineConfiguration): Boolean;
     procedure ProcessLine(const Line: TSourceLine);
     function MatchContinuations: TContinuationMatch;
@@ -120,7 +121,9 @@ type
                                              out Alignments: TArray<TMarkdownTableColumnAlignment>): Boolean;
     class function TryParseTableDelimiterCell(const Cell: string;
                                               out Alignment: TMarkdownTableColumnAlignment): Boolean;
-    class function SplitTableRow(const Line: string): TArray<string>;
+    // With KeepsWikiLinks a pipe inside [[...]] belongs to the link and does
+    // not end the cell.
+    class function SplitTableRow(const Line: string; const KeepsWikiLinks: Boolean): TArray<string>;
     function TryStartThematicBreak: TMarkdownBlockStart;
     function IsThematicBreakLine: Boolean;
     function ScanThematicBreak(const Marker: Char): TThematicBreakScan;
@@ -237,6 +240,7 @@ begin
   FReferenceParser := TLinkReferenceParser.Create;
   FReferenceMap := TLinkReferenceMap.Create;
   FMathEnabled := HasMathBlockParser(Configuration);
+  FKeepsWikiLinks := Configuration.HasInlineParser(TWikiLinkInlineParser.ParserName);
 end;
 
 // The ```math fence alias and the table interruption on a $$ line only make
@@ -1065,7 +1069,7 @@ begin
     Exit;
   end;
 
-  const HeaderCells = SplitTableRow(Copy(HeaderContent, 1, NewlinePosition - 1));
+  const HeaderCells = SplitTableRow(Copy(HeaderContent, 1, NewlinePosition - 1), FKeepsWikiLinks);
   const ColumnsMatch = (Length(HeaderCells) = Length(Alignments));
   if not ColumnsMatch then
   begin
@@ -1084,7 +1088,7 @@ end;
 class function TBlockParser.TryParseTableDelimiterRow(const Line: string;
                                                       out Alignments: TArray<TMarkdownTableColumnAlignment>): Boolean;
 begin
-  const Cells = SplitTableRow(Line);
+  const Cells = SplitTableRow(Line, False);
   const HasCells = (Length(Cells) > 0);
   if not HasCells then
   begin
@@ -1154,7 +1158,7 @@ begin
   Result := True;
 end;
 
-class function TBlockParser.SplitTableRow(const Line: string): TArray<string>;
+class function TBlockParser.SplitTableRow(const Line: string; const KeepsWikiLinks: Boolean): TArray<string>;
 begin
   const Trimmed = Line.Trim(TrimChars);
   const Cells = TList<string>.Create;
@@ -1183,6 +1187,19 @@ begin
 
         EndsAtBoundary := False;
         Inc(Index, 2);
+        Continue;
+      end;
+
+      var WikiLinkCloser := 0;
+      const StartsWikiLink = KeepsWikiLinks and (Current = OpenBracket) and (Index < Length(Trimmed)) and
+        (Trimmed[Index + 1] = OpenBracket) and
+        TInlineParser.TryFindWikiLinkCloser(Trimmed, Index + TWikiLinkInlineParser.BracketLength, WikiLinkCloser);
+      if StartsWikiLink then
+      begin
+        const WikiLinkEnd = WikiLinkCloser + TWikiLinkInlineParser.BracketLength;
+        Cell.Append(Trimmed, Index - 1, WikiLinkEnd - Index);
+        EndsAtBoundary := False;
+        Index := WikiLinkEnd;
         Continue;
       end;
 
@@ -1942,7 +1959,7 @@ begin
   begin
     const IsHeaderRow = (LineIndex = 0);
     const Row = TMarkdownTableRowNode.Create(IsHeaderRow);
-    const Cells = SplitTableRow(Lines[LineIndex]);
+    const Cells = SplitTableRow(Lines[LineIndex], FKeepsWikiLinks);
 
     for var ColumnIndex := 0 to High(Alignments) do
     begin

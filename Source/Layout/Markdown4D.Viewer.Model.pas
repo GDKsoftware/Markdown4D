@@ -9,6 +9,7 @@ uses
   System.Types,
   System.Generics.Collections,
   Markdown4D.Ast.Interfaces,
+  Markdown4D.Extensions.Interfaces,
   Markdown4D.Layout.Interfaces,
   Markdown4D.Layout.DisplayList,
   Markdown4D.Layout.SourceLineMap,
@@ -155,6 +156,7 @@ type
       FSourceLinesLayoutCount: Integer;
       FLaidOutText: string;
       FTextChanged: Boolean;
+      FPipeline: IMarkdownPipeline;
       FExtensionData: IMarkdownExtensionData;
     procedure Relayout;
     function LayoutFor(const Document: IMarkdownDocument): IMarkdownDisplayList;
@@ -266,6 +268,8 @@ type
     class function CodeTextOf(const Code: IMarkdownCodeBlock): string; static;
     function GetText: string;
     procedure SetText(const Value: string);
+    function GetPipeline: IMarkdownPipeline;
+    procedure SetPipeline(const Value: IMarkdownPipeline);
     function GetToggledDisclosures: TArray<Integer>;
     procedure SetToggledDisclosures(const Value: TArray<Integer>);
     function GetPendingText: string;
@@ -415,6 +419,10 @@ type
     // In percent. Every font, length and image of the theme grows with it;
     // the line at the top of the view stays there.
     property Zoom: Integer read FZoom write SetZoom;
+    // What the text is parsed with: GitHub Flavored Markdown unless set
+    // otherwise. Setting it lays the document out again; nil goes back to the
+    // default.
+    property Pipeline: IMarkdownPipeline read GetPipeline write SetPipeline;
     // How a whole formula copies as text: as its TeX unless set otherwise.
     property FormulaCopyText: TMarkdownFormulaCopyText read FFormulaCopyText write FFormulaCopyText;
     // What extensions keep for this viewer; the block overrides read it from
@@ -2538,7 +2546,7 @@ begin
   var Selection: TSelectionAnchors;
   const CanKeepSelection = TryCaptureSelection(Selection);
   const Watch = TStopwatch.StartNew;
-  const Document = TMarkdown.Parse(FText, TMarkdownDialect.Gfm);
+  const Document = Pipeline.Parse(FText);
   TLayoutDocumentProcessorRegistry.Process(Document, Self);
   RefreshZoomedTheme;
 
@@ -2867,6 +2875,26 @@ begin
   FDirty := False;
   ClearSelection;
   Relayout;
+end;
+
+function TMarkdownViewerModel.GetPipeline: IMarkdownPipeline;
+begin
+  Result := FPipeline;
+
+  if Result = nil then
+    Result := TMarkdown.PipelineFor(TMarkdownDialect.Gfm, []);
+end;
+
+// The same text reads differently now, so nothing of the previous layout is
+// kept the way it is after an edit.
+procedure TMarkdownViewerModel.SetPipeline(const Value: IMarkdownPipeline);
+begin
+  if Value = FPipeline then
+    Exit;
+
+  FPipeline := Value;
+  FTextChanged := False;
+  RefreshLayout;
 end;
 
 function TMarkdownViewerModel.GetPendingText: string;

@@ -39,6 +39,7 @@ type
       ImageOpenerInline = 550;
       LinkCloserInline = 500;
       MathInline = 780;
+      WikiLinkInline = 620;
       ExtensionParser = 100;
       ExtensionProcessor = 100;
       ExtensionRenderer = 50;

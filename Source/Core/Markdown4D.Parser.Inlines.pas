@@ -90,6 +90,23 @@ type
         CanOpen: Boolean;
         CanClose: Boolean;
       end;
+      // A stretch of the content without the blanks around it; Finish is the
+      // index after its last character.
+      TContentSpan = record
+        Start: Integer;
+        Finish: Integer;
+        function IsEmpty: Boolean;
+      end;
+      TWikiLinkSpans = record
+        Target: TContentSpan;
+        Heading: TContentSpan;
+        Text: TContentSpan;
+      end;
+      // What a wiki link shows and the part of the content it shows it from.
+      TWikiLinkShown = record
+        Text: string;
+        Span: TContentSpan;
+      end;
     const
       ImageOpenerText = '![';
       MailtoPrefix = 'mailto:';
@@ -98,6 +115,11 @@ type
       StrongDelimiterCount = 2;
       CollapsedLabelLength = 2;
       TaskMarkerLength = 3;
+      WikiLinkHeadingMark = '#';
+      WikiLinkBreadcrumbFormat = '%s > %s';
+      // [[_TOC_]] on a line of its own is the table of contents marker, which
+      // the table of contents extension reads from the plain text it leaves.
+      TocMarkerTarget = '_TOC_';
       RuleOfThreeDivisor = 3;
       OpenersBottomBucketsPerChar = 6;
       MaxMathDelimiterLength = 2;
@@ -161,6 +183,15 @@ type
     procedure EmitLink(const Opener: TInlineBracket; const Destination, Title: string);
     procedure CloseBracketsAfterLink(const IsImage: Boolean);
     function TryParseTaskListMarker: Boolean;
+    function TryParseWikiLink: Boolean;
+    function WikiLinkSpansOf(const ContentStart, CloserPos: Integer): TWikiLinkSpans;
+    function TrimmedSpan(const Start, Finish: Integer): TContentSpan;
+    function IndexOfCharIn(const Value: Char; const Start, Finish: Integer): Integer;
+    function TextOf(const Span: TContentSpan): string;
+    procedure EmitWikiLink(const Spans: TWikiLinkSpans; const SyntaxStart, SyntaxEnd: Integer);
+    function WikiLinkShownOf(const Spans: TWikiLinkSpans): TWikiLinkShown;
+    procedure DeactivateLinkBrackets;
+    class function WikiLinkDestination(const Target, Heading: string): string; static;
     function TryParseWwwAutolink: Boolean;
     function TryParseUrlAutolink: Boolean;
     function TryParseEmailAutolink: Boolean;
@@ -215,6 +246,12 @@ type
     destructor Destroy; override;
     procedure ParseInto(const Parent: TMarkdownAstNode; const Content: string;
                         const ReferenceMap: TLinkReferenceMap; const SourceMap: TMarkdownContentSourceMap = nil);
+    // Where the ]] sits that closes the wiki link whose content starts at
+    // ContentStart, 1-based. A line break, another opening bracket or a single
+    // closing bracket ends the search without one, so a run of unclosed [[
+    // costs no more than its length to refuse.
+    class function TryFindWikiLinkCloser(const Content: string; const ContentStart: Integer;
+                                         out CloserPos: Integer): Boolean; static;
     property TaskListCandidate: Boolean read FTaskListCandidate write FTaskListCandidate;
   end;
 
@@ -254,6 +291,17 @@ type
     function TryParse(const Context: IMarkdownInlineParserContext): Boolean;
   end;
 
+  TWikiLinkInlineParser = class(TInterfacedObject, IMarkdownInlineParser)
+  public
+    const
+      ParserName = 'wikilink';
+      // The [[ that opens a link and the ]] that closes it.
+      BracketLength = 2;
+      TextSeparator = '|';
+    function GetName: string;
+    function TryParse(const Context: IMarkdownInlineParserContext): Boolean;
+  end;
+
   TGfmInlineKind = (TaskListMarker, WwwAutolink, UrlAutolink, EmailAutolink);
 
   TGfmInlineParser = class(TInterfacedObject, IMarkdownInlineParser)
@@ -278,7 +326,8 @@ implementation
 uses
   System.Character,
   System.Math,
-  Markdown4D.Text.Unescape;
+  Markdown4D.Text.Unescape,
+  Markdown4D.Toc;
 
 constructor TInlineChainNode.Create(const Value: IMarkdownNode);
 begin
@@ -935,11 +984,7 @@ begin
   if IsImage then
     Exit;
 
-  for var Bracket in FBrackets do
-  begin
-    if not Bracket.IsImage then
-      Bracket.Active := False;
-  end;
+  DeactivateLinkBrackets;
 end;
 
 function TInlineParser.TryParseTaskListMarker: Boolean;
@@ -973,6 +1018,216 @@ begin
   FIndex := TaskMarkerLength + 1;
 
   Result := True;
+end;
+
+function TInlineParser.TContentSpan.IsEmpty: Boolean;
+begin
+  Result := (Finish <= Start);
+end;
+
+function TInlineParser.TryParseWikiLink: Boolean;
+begin
+  Result := False;
+
+  const StartsWikiLink = (FIndex < Length(FContent)) and (FContent[FIndex + 1] = OpenBracket);
+  if not StartsWikiLink then
+    Exit;
+
+  const ContentStart = FIndex + TWikiLinkInlineParser.BracketLength;
+
+  var CloserPos: Integer;
+  if not TryFindWikiLinkCloser(FContent, ContentStart, CloserPos) then
+    Exit;
+
+  const Spans = WikiLinkSpansOf(ContentStart, CloserPos);
+
+  const PointsNowhere = Spans.Target.IsEmpty and Spans.Heading.IsEmpty;
+  if PointsNowhere then
+    Exit;
+
+  const IsTocMarker = Spans.Heading.IsEmpty and Spans.Text.IsEmpty and
+    SameText(TextOf(Spans.Target), TocMarkerTarget);
+  if IsTocMarker then
+    Exit;
+
+  const SyntaxEnd = CloserPos + TWikiLinkInlineParser.BracketLength;
+  EmitWikiLink(Spans, FIndex, SyntaxEnd);
+  FIndex := SyntaxEnd;
+
+  Result := True;
+end;
+
+class function TInlineParser.TryFindWikiLinkCloser(const Content: string; const ContentStart: Integer;
+                                                   out CloserPos: Integer): Boolean;
+begin
+  Result := False;
+  CloserPos := 0;
+
+  var Index := ContentStart;
+  while Index <= Length(Content) do
+  begin
+    const Current = Content[Index];
+
+    const EndsSearch = (Current = LineFeed) or (Current = OpenBracket);
+    if EndsSearch then
+      Exit;
+
+    if Current = CloseBracket then
+    begin
+      Result := (Index < Length(Content)) and (Content[Index + 1] = CloseBracket);
+      if Result then
+        CloserPos := Index;
+      Exit;
+    end;
+
+    Inc(Index);
+  end;
+end;
+
+// The first pipe ends the address and starts the text; the first number sign
+// in the address starts the heading. A table row writes the pipe as \|, and
+// the backslash stays behind in a cell the table left whole.
+function TInlineParser.WikiLinkSpansOf(const ContentStart, CloserPos: Integer): TWikiLinkSpans;
+begin
+  var AddressEnd := CloserPos;
+  Result.Text := TrimmedSpan(CloserPos, CloserPos);
+
+  const PipePos = IndexOfCharIn(TWikiLinkInlineParser.TextSeparator, ContentStart, CloserPos);
+  const HasText = (PipePos > 0);
+  if HasText then
+  begin
+    AddressEnd := PipePos;
+    Result.Text := TrimmedSpan(PipePos + 1, CloserPos);
+
+    const IsEscapedPipe = (PipePos > ContentStart) and (FContent[PipePos - 1] = Backslash);
+    if IsEscapedPipe then
+      Dec(AddressEnd);
+  end;
+
+  var TargetEnd := AddressEnd;
+  Result.Heading := TrimmedSpan(AddressEnd, AddressEnd);
+
+  const HashPos = IndexOfCharIn(WikiLinkHeadingMark, ContentStart, AddressEnd);
+  const HasHeading = (HashPos > 0);
+  if HasHeading then
+  begin
+    TargetEnd := HashPos;
+    Result.Heading := TrimmedSpan(HashPos + 1, AddressEnd);
+  end;
+
+  Result.Target := TrimmedSpan(ContentStart, TargetEnd);
+end;
+
+function TInlineParser.TrimmedSpan(const Start, Finish: Integer): TContentSpan;
+begin
+  Result.Start := Start;
+  Result.Finish := Finish;
+
+  while (Result.Start < Result.Finish) and CharInSet(FContent[Result.Start], [Space, Tabulator]) do
+  begin
+    Inc(Result.Start);
+  end;
+
+  while (Result.Finish > Result.Start) and CharInSet(FContent[Result.Finish - 1], [Space, Tabulator]) do
+  begin
+    Dec(Result.Finish);
+  end;
+end;
+
+function TInlineParser.IndexOfCharIn(const Value: Char; const Start, Finish: Integer): Integer;
+begin
+  Result := 0;
+
+  for var Index := Start to Finish - 1 do
+  begin
+    if FContent[Index] = Value then
+    begin
+      Result := Index;
+      Exit;
+    end;
+  end;
+end;
+
+function TInlineParser.TextOf(const Span: TContentSpan): string;
+begin
+  Result := Copy(FContent, Span.Start, Span.Finish - Span.Start);
+end;
+
+// The text node maps onto the part of the source it shows, so a selection in
+// it lands inside the link.
+procedure TInlineParser.EmitWikiLink(const Spans: TWikiLinkSpans; const SyntaxStart, SyntaxEnd: Integer);
+begin
+  FlushText;
+
+  const Target = TextOf(Spans.Target);
+  const Heading = TextOf(Spans.Heading);
+  const Destination = WikiLinkDestination(Target, Heading);
+
+  const Node = TMarkdownWikiLinkNode.Create(Destination, Target, Heading, TextOf(Spans.Text));
+  ApplySegment(Node, SyntaxStart, SyntaxEnd);
+
+  const Shown = WikiLinkShownOf(Spans);
+  const ShownNode = TMarkdownTextNode.Create(TMarkdownNodeKind.Text, Shown.Text);
+  ApplySegment(ShownNode, Shown.Span.Start, Shown.Span.Finish);
+
+  Node.AddChild(ShownNode);
+  AppendInline(Node);
+
+  DeactivateLinkBrackets;
+end;
+
+// Without text of its own the link shows where it leads: the target, the
+// heading, or both the way a breadcrumb reads.
+function TInlineParser.WikiLinkShownOf(const Spans: TWikiLinkSpans): TWikiLinkShown;
+begin
+  Result.Text := TextOf(Spans.Text);
+  Result.Span := Spans.Text;
+
+  const HasOwnText = not Spans.Text.IsEmpty;
+  if HasOwnText then
+    Exit;
+
+  const ShowsTarget = not Spans.Target.IsEmpty;
+  const ShowsHeading = not Spans.Heading.IsEmpty;
+
+  if ShowsTarget and ShowsHeading then
+  begin
+    Result.Text := Format(WikiLinkBreadcrumbFormat, [TextOf(Spans.Target), TextOf(Spans.Heading)]);
+    Result.Span.Start := Spans.Target.Start;
+    Result.Span.Finish := Spans.Heading.Finish;
+  end
+  else if ShowsTarget then
+  begin
+    Result.Text := TextOf(Spans.Target);
+    Result.Span := Spans.Target;
+  end
+  else
+  begin
+    Result.Text := TextOf(Spans.Heading);
+    Result.Span := Spans.Heading;
+  end;
+end;
+
+// A link cannot hold a link, so a bracket opened before one no longer becomes
+// a link around it.
+procedure TInlineParser.DeactivateLinkBrackets;
+begin
+  for var Bracket in FBrackets do
+  begin
+    if not Bracket.IsImage then
+      Bracket.Active := False;
+  end;
+end;
+
+// The target as a relative address and the heading as the anchor a table of
+// contents gives it, so a link to a heading of the document itself scrolls
+// there like any other #anchor link.
+class function TInlineParser.WikiLinkDestination(const Target, Heading: string): string;
+begin
+  Result := TMarkdownUnescape.NormalizeUri(Target);
+
+  if Heading <> '' then
+    Result := Result + WikiLinkHeadingMark + TMarkdownToc.AnchorFor(Heading);
 end;
 
 function TInlineParser.TryParseWwwAutolink: Boolean;
@@ -1978,6 +2233,18 @@ begin
   const Engine = (Context as TInlineParserContext).Engine;
 
   Result := Engine.TryParseMath;
+end;
+
+function TWikiLinkInlineParser.GetName: string;
+begin
+  Result := ParserName;
+end;
+
+function TWikiLinkInlineParser.TryParse(const Context: IMarkdownInlineParserContext): Boolean;
+begin
+  const Engine = (Context as TInlineParserContext).Engine;
+
+  Result := Engine.TryParseWikiLink;
 end;
 
 constructor TGfmInlineParser.Create(const Kind: TGfmInlineKind);

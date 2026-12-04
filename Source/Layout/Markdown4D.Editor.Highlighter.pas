@@ -4,6 +4,9 @@ unit Markdown4D.Editor.Highlighter;
 
 interface
 
+uses
+  Markdown4D.Defines;
+
 type
   TMarkdownSourceTokenKind = (Plain, HeadingMarker, HeadingText, EmphasisDelimiter, CodeSpanDelimiter, CodeSpanText,
     FenceLine, FenceContent, LinkBracket, LinkText, LinkUrl, BlockQuoteMarker, ListMarker, MathDelimiter, MathText);
@@ -32,6 +35,7 @@ type
       LanguageMask = $0000FFFF;
     var
       FFenceLanguages: TArray<string>;
+      FSyntaxExtensions: TMarkdownSyntaxExtensions;
     function LanguageIndex(const Language: string): Integer;
     function EncodeFence(const LangIndex, SubState: Integer): Integer;
     function DecodeLanguageIndex(const State: Integer): Integer;
@@ -49,13 +53,16 @@ type
       DefaultState = 0;
     function InitialState: Integer;
     function TokenizeLine(const Line: string; const State: Integer): TMarkdownSourceLine;
+    // Syntax beyond GitHub Flavored Markdown to colour, as the viewer beside
+    // the editor reads it: with WikiLinks a [[target|text]] shows as a link.
+    property SyntaxExtensions: TMarkdownSyntaxExtensions read FSyntaxExtensions write FSyntaxExtensions;
   end;
 
 implementation
 
 uses
   System.SysUtils,
-  Markdown4D.Defines,
+  Markdown4D.Parser.Inlines,
   Markdown4D.Highlighter.Interfaces;
 
 type
@@ -67,6 +74,7 @@ type
       FTokens: TArray<TMarkdownSourceToken>;
       FPlainStart: Integer;
       FPlainLength: Integer;
+      FWikiLinks: Boolean;
     procedure FlushPlain;
     procedure AddToken(const Kind: TMarkdownSourceTokenKind; const Start, TokenLength: Integer);
     procedure AddPlainCurrent;
@@ -79,10 +87,11 @@ type
     procedure ScanCodeSpan;
     procedure ScanMath;
     procedure ScanLink;
+    function TryScanWikiLink: Boolean;
     function IndexOfChar(const Ch: Char; const From: Integer): Integer;
 
   public
-    constructor Create(const Line: string);
+    constructor Create(const Line: string; const WikiLinks: Boolean);
     function Scan: TArray<TMarkdownSourceToken>;
   end;
 
@@ -145,7 +154,7 @@ begin
     Exit;
   end;
 
-  const Scanner = TMarkdownLineScanner.Create(Line);
+  const Scanner = TMarkdownLineScanner.Create(Line, TMarkdownSyntaxExtension.WikiLinks in FSyntaxExtensions);
   try
     Result := TMarkdownSourceLine.Create(Scanner.Scan, DefaultState);
   finally
@@ -255,11 +264,12 @@ begin
   Result := State and SubStateMask;
 end;
 
-constructor TMarkdownLineScanner.Create(const Line: string);
+constructor TMarkdownLineScanner.Create(const Line: string; const WikiLinks: Boolean);
 begin
   inherited Create;
 
   FLine := Line;
+  FWikiLinks := WikiLinks;
   FPosition := 1;
   FPlainStart := 0;
   FPlainLength := 0;
@@ -515,8 +525,55 @@ begin
   FPosition := CloseStart + OpenLength;
 end;
 
+// The target takes the colour of a link's address when text follows it, and
+// the colour of its text when the target is what the reader sees.
+function TMarkdownLineScanner.TryScanWikiLink: Boolean;
+begin
+  Result := False;
+
+  const Start = FPosition;
+  const StartsWikiLink = (Start < System.Length(FLine)) and (FLine[Start + 1] = '[');
+  if not StartsWikiLink then
+    Exit;
+
+  const ContentStart = Start + TWikiLinkInlineParser.BracketLength;
+
+  var Closer: Integer;
+  const IsWikiLink = TInlineParser.TryFindWikiLinkCloser(FLine, ContentStart, Closer) and (Closer > ContentStart);
+  if not IsWikiLink then
+    Exit;
+
+  var Separator := IndexOfChar(TWikiLinkInlineParser.TextSeparator, ContentStart);
+  const HasText = (Separator > 0) and (Separator < Closer);
+  if not HasText then
+    Separator := 0;
+
+  AddToken(TMarkdownSourceTokenKind.LinkBracket, Start, TWikiLinkInlineParser.BracketLength);
+
+  if HasText then
+  begin
+    if Separator > ContentStart then
+      AddToken(TMarkdownSourceTokenKind.LinkUrl, ContentStart, Separator - ContentStart);
+    AddToken(TMarkdownSourceTokenKind.LinkBracket, Separator, 1);
+    if Closer > Separator + 1 then
+      AddToken(TMarkdownSourceTokenKind.LinkText, Separator + 1, Closer - Separator - 1);
+  end
+  else
+  begin
+    AddToken(TMarkdownSourceTokenKind.LinkText, ContentStart, Closer - ContentStart);
+  end;
+
+  AddToken(TMarkdownSourceTokenKind.LinkBracket, Closer, TWikiLinkInlineParser.BracketLength);
+  FPosition := Closer + TWikiLinkInlineParser.BracketLength;
+
+  Result := True;
+end;
+
 procedure TMarkdownLineScanner.ScanLink;
 begin
+  if FWikiLinks and TryScanWikiLink then
+    Exit;
+
   const Start = FPosition;
   const CloseBracket = IndexOfChar(']', Start + 1);
   const HasParen = (CloseBracket > 0) and (CloseBracket + 1 <= System.Length(FLine)) and

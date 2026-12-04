@@ -67,7 +67,9 @@ type
       FClickCount: Integer;
       FDoubleClickCount: Integer;
       FLinkClickCount: Integer;
-    class function IsBandUntouched(const Bitmap: TBitmap; const BandHeight: Integer): Boolean;
+      FWikiLinkClickCount: Integer;
+      FWikiLinkTarget: string;
+      FWikiLinkHeading: string;    class function IsBandUntouched(const Bitmap: TBitmap; const BandHeight: Integer): Boolean;
     procedure PressKey(const Key: Word; const Shift: TShiftState);
     procedure StartAutoScroll;
     function PressDialogKey(const Key: Word): Word;
@@ -80,6 +82,9 @@ type
     procedure RecordClick(Sender: TObject);
     procedure RecordDoubleClick(Sender: TObject);
     procedure RecordLinkClick(const Sender: TObject; const Url: string);
+    procedure RecordWikiLinkClick(const Sender: TObject; const Target, Heading: string);
+    procedure ShowWikiLinkMarkdown(const Markdown: string);
+    procedure ClickFirstTextRun;
     procedure RecordExtensionError(const Sender: TObject; const Extension: string; const Error: Exception);
 
   public
@@ -217,6 +222,23 @@ type
     procedure Click_OnLinkToUnknownAnchor_RaisesOnLinkClick;
 
     [Test]
+    procedure Click_OnWikiLink_RaisesOnWikiLinkClickWithTargetAndHeading;
+
+    [Test]
+    procedure Click_OnWikiLinkWithoutItsOwnHandler_RaisesOnLinkClick;
+
+    [Test]
+    procedure Click_OnWikiLinkToHeadingOfTheDocument_ScrollsThere;
+
+    [Test]
+    procedure Click_OnWikiLinkSyntaxWithTheExtensionOff_RaisesNoLinkClick;
+
+    [Test]
+    procedure SyntaxExtensions_SetAfterText_ReadsTheTextAgain;
+
+    [Test]
+    procedure Pipeline_OfTheApplication_IsWhatTextIsParsedWith;
+    [Test]
     procedure Drag_PastThreshold_RaisesNoClick;
 
     [Test]
@@ -245,7 +267,15 @@ uses
   Markdown4D.Tests.FailingExtensions,
   Markdown4D.Tests.FmxClipboard,
   Markdown4D.Tests.DisplayList.Helpers,
-  Markdown4D.Tests.BoxOverride;
+  Markdown4D.Tests.BoxOverride,
+  Markdown4D.Defines,
+  Markdown4D.Pipeline,
+  Markdown4D.Extensions.Interfaces,
+  Markdown4D.Extensions.WikiLinks;
+
+const
+  WikiLinkMarkdown = '[[note#A heading|text]]';
+  WikiLinkToHeadingMarkdown = '[[#Target]]'#10#10'one'#10#10'two'#10#10'three'#10#10'four'#10#10'five'#10#10'six'#10#10'## Target';
 
 type
   // Widens MouseDown/MouseMove/MouseUp from protected to accessible-in-unit, so a
@@ -822,6 +852,98 @@ begin
   ReleaseAt(Center);
 
   Assert.AreEqual(1, FLinkClickCount);
+end;
+
+procedure TMarkdownFmxViewerTests.Click_OnWikiLink_RaisesOnWikiLinkClickWithTargetAndHeading;
+begin
+  ShowWikiLinkMarkdown(WikiLinkMarkdown);
+  FViewer.SyntaxExtensions := [TMarkdownSyntaxExtension.WikiLinks];
+
+  ClickFirstTextRun;
+
+  Assert.AreEqual(1, FWikiLinkClickCount);
+  Assert.AreEqual('note', FWikiLinkTarget);
+  Assert.AreEqual('A heading', FWikiLinkHeading);
+  Assert.AreEqual(0, FLinkClickCount, 'The wiki link has a handler of its own');
+end;
+
+procedure TMarkdownFmxViewerTests.Click_OnWikiLinkWithoutItsOwnHandler_RaisesOnLinkClick;
+begin
+  ShowWikiLinkMarkdown(WikiLinkMarkdown);
+  FViewer.SyntaxExtensions := [TMarkdownSyntaxExtension.WikiLinks];
+  FViewer.OnWikiLinkClick := nil;
+
+  ClickFirstTextRun;
+
+  Assert.AreEqual(1, FLinkClickCount);
+end;
+
+procedure TMarkdownFmxViewerTests.Click_OnWikiLinkToHeadingOfTheDocument_ScrollsThere;
+begin
+  ShowWikiLinkMarkdown(WikiLinkToHeadingMarkdown);
+  FViewer.SyntaxExtensions := [TMarkdownSyntaxExtension.WikiLinks];
+
+  ClickFirstTextRun;
+
+  Assert.AreEqual(0, FWikiLinkClickCount);
+  Assert.AreEqual(0, FLinkClickCount);
+  Assert.IsTrue(FViewer.ScrollOffset > 0, 'The viewer should have scrolled to the heading');
+end;
+
+procedure TMarkdownFmxViewerTests.Click_OnWikiLinkSyntaxWithTheExtensionOff_RaisesNoLinkClick;
+begin
+  ShowWikiLinkMarkdown(WikiLinkMarkdown);
+
+  ClickFirstTextRun;
+
+  Assert.AreEqual(0, FWikiLinkClickCount);
+  Assert.AreEqual(0, FLinkClickCount);
+  Assert.AreEqual(1, FClickCount, 'Without the extension the brackets are text');
+end;
+
+procedure TMarkdownFmxViewerTests.SyntaxExtensions_SetAfterText_ReadsTheTextAgain;
+begin
+  ShowWikiLinkMarkdown(WikiLinkMarkdown);
+
+  FViewer.SyntaxExtensions := [TMarkdownSyntaxExtension.WikiLinks];
+  ClickFirstTextRun;
+
+  Assert.AreEqual(1, FWikiLinkClickCount);
+end;
+
+procedure TMarkdownFmxViewerTests.Pipeline_OfTheApplication_IsWhatTextIsParsedWith;
+begin
+  ShowWikiLinkMarkdown(WikiLinkMarkdown);
+
+  FViewer.Pipeline := TMarkdownPipeline.Create.UseGfm.Use(TWikiLinkExtension.Create).Build;
+  ClickFirstTextRun;
+
+  Assert.AreEqual(1, FWikiLinkClickCount);
+end;
+
+procedure TMarkdownFmxViewerTests.ShowWikiLinkMarkdown(const Markdown: string);
+begin
+  FWikiLinkClickCount := 0;
+  FWikiLinkTarget := '';
+  FWikiLinkHeading := '';
+
+  ShowClickMarkdown(Markdown);
+  FViewer.OnWikiLinkClick := RecordWikiLinkClick;
+end;
+
+procedure TMarkdownFmxViewerTests.ClickFirstTextRun;
+begin
+  const Center = FirstTextRunCenter;
+
+  PressAt(Center, []);
+  ReleaseAt(Center);
+end;
+
+procedure TMarkdownFmxViewerTests.RecordWikiLinkClick(const Sender: TObject; const Target, Heading: string);
+begin
+  Inc(FWikiLinkClickCount);
+  FWikiLinkTarget := Target;
+  FWikiLinkHeading := Heading;
 end;
 
 procedure TMarkdownFmxViewerTests.Click_OnLink_RaisesOnlyOnLinkClick;

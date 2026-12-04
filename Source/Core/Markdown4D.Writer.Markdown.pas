@@ -39,6 +39,9 @@ type
       HardBreakMarker = '\';
       ImageMarker = '![';
       LinkMiddle = '](';
+      WikiLinkOpener = '[[';
+      WikiLinkCloser = ']]';
+      WikiLinkHeadingMark = '#';
       TitleQuote = '"';
       TabEntity = '&#9;';
       NewlineEntity = '&#10;';
@@ -86,6 +89,7 @@ type
     function PreviousContextChar: Char;
     procedure WriteCodeSpan(const Node: IMarkdownText);
     procedure EnterLink(const Task: TWriteTask);
+    procedure WriteWikiLink(const Node: IMarkdownWikiLink);
     procedure EnterImage(const Task: TWriteTask);
     procedure LeaveLink(const Node: IMarkdownLink);
     class function FormatDestination(const Value: string): string;
@@ -553,9 +557,35 @@ end;
 
 procedure TMarkdownWriter.EnterLink(const Task: TWriteTask);
 begin
+  var WikiLink: IMarkdownWikiLink;
+  if Supports(Task.Node, IMarkdownWikiLink, WikiLink) then
+  begin
+    WriteWikiLink(WikiLink);
+    Exit;
+  end;
+
   WriteRaw(OpenBracket);
 
   ScheduleLeaveAndChildren(Task, '');
+end;
+
+// Target, heading and text go out as the source spelled them; the children
+// only repeat what the reader sees. In a table the pipe is written \|, which
+// reads back the same with or without the extension that keeps the link whole.
+procedure TMarkdownWriter.WriteWikiLink(const Node: IMarkdownWikiLink);
+begin
+  var Inner := Node.Target;
+
+  if Node.Heading <> '' then
+    Inner := Inner + WikiLinkHeadingMark + Node.Heading;
+
+  if Node.Text <> '' then
+    Inner := Inner + TablePipe + Node.Text;
+
+  if FInTable then
+    Inner := StringReplace(Inner, TablePipe, EscapedPipe, [rfReplaceAll]);
+
+  WriteRaw(WikiLinkOpener + Inner + WikiLinkCloser);
 end;
 
 procedure TMarkdownWriter.EnterImage(const Task: TWriteTask);
