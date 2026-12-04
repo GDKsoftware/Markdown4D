@@ -1,5 +1,8 @@
 unit Markdown4D.Vcl.ScrollBar;
 
+// C++Builder: "using namespace Markdown4d" would make Vcl:: and Fmx:: ambiguous after this header.
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D'}
+
 // Showing or hiding a native scroll bar resizes the control. A control that lays its
 // content out again at the new width, and sets the scroll bar from the result, comes
 // back while the bar is still changing. Content that needs the bar at one width and

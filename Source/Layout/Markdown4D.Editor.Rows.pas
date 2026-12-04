@@ -1,5 +1,8 @@
 unit Markdown4D.Editor.Rows;
 
+// C++Builder: "using namespace Markdown4d" would make Vcl:: and Fmx:: ambiguous after this header.
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D'}
+
 {$SCOPEDENUMS ON}
 
 // Soft-wrapping the source into the rows an editor puts on screen. The only

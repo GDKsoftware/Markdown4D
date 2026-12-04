@@ -1,0 +1,44 @@
+object MainForm: TMainForm
+  Left = 0
+  Top = 0
+  Caption = 'Markdown4D viewer (C++Builder, FMX)'
+  ClientHeight = 520
+  ClientWidth = 760
+  Position = ScreenCenter
+  FormFactor.Width = 320
+  FormFactor.Height = 480
+  FormFactor.Devices = [Desktop]
+  OnCreate = FormCreate
+  DesignerMasterStyle = 0
+  object ToolbarPanel: TPanel
+    Align = Top
+    Size.Width = 760.000000000000000000
+    Size.Height = 41.000000000000000000
+    Size.PlatformDefault = False
+    TabOrder = 0
+    object ThemeButton: TButton
+      Position.X = 8.000000000000000000
+      Position.Y = 8.000000000000000000
+      Size.Width = 97.000000000000000000
+      Size.Height = 25.000000000000000000
+      Size.PlatformDefault = False
+      TabOrder = 0
+      Text = 'Switch theme'
+      OnClick = ThemeButtonClick
+    end
+    object LinkLabel: TLabel
+      Position.X = 120.000000000000000000
+      Position.Y = 12.000000000000000000
+      Size.Width = 620.000000000000000000
+      Size.Height = 17.000000000000000000
+      Size.PlatformDefault = False
+    end
+  end
+  object MarkdownViewer: TMarkdownViewer
+    Align = Client
+    Size.Width = 760.000000000000000000
+    Size.Height = 479.000000000000000000
+    Size.PlatformDefault = False
+    OnLinkClick = MarkdownViewerLinkClick
+  end
+end

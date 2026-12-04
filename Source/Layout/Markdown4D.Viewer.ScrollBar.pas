@@ -1,5 +1,8 @@
 unit Markdown4D.Viewer.ScrollBar;
 
+// C++Builder: "using namespace Markdown4d" would make Vcl:: and Fmx:: ambiguous after this header.
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D'}
+
 {$SCOPEDENUMS ON}
 
 // FMX has no native window scrollbar the way the VCL controls have, so the FMX

@@ -1,5 +1,8 @@
 unit Markdown4D.Math.Chemistry;
 
+// C++Builder: "using namespace Markdown4d" would make Vcl:: and Fmx:: ambiguous after this header.
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D'}
+
 // A subset of mhchem, lowered to TeX that the math parser already lays out.
 //
 // mhchem writes a chemical formula as \ce inside math: element counts are

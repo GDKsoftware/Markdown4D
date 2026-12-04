@@ -44,6 +44,9 @@ Tests/results/
 # Package build output
 packages/bpl/
 
+# Scratch output of local C++Builder builds
+cppout/
+
 # Local secrets (DPM API key); never committed.
 .env
 

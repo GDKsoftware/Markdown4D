@@ -1,5 +1,11 @@
 unit Markdown4D.Layout.DisplayList;
 
+// C++Builder: "using namespace Markdown4d" would make Vcl:: and Fmx:: ambiguous after this header.
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D'}
+
+// IDisplayItem is also the name of a Windows shell interface, so this unit stays behind its namespace in C++.
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D_LAYOUT_DISPLAYLIST'}
+
 {$SCOPEDENUMS ON}
 
 interface

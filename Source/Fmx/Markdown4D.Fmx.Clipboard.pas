@@ -1,5 +1,12 @@
 unit Markdown4D.Fmx.Clipboard;
 
+// C++Builder: "using namespace Markdown4d" would make Vcl:: and Fmx:: ambiguous after this header.
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D'}
+
+// C++Builder: inside Markdown4d::Fmx the generated header would look up Fmx::
+// in this namespace, so it gets an alias for each FMX namespace it names.
+(*$HPPEMIT 'namespace Markdown4d { namespace Fmx { namespace Platform = ::Fmx::Platform; } }'*)
+
 interface
 
 uses
