@@ -15,6 +15,7 @@ All public enumerations are scoped (`{$SCOPEDENUMS ON}`), so qualify them:
 - [Document builder](#document-builder)
 - [Table of contents](#table-of-contents)
 - [Theme](#theme)
+- [Wiki links](#wiki-links)
 - [Math](#math)
 - [Incremental parser](#incremental-parser)
 - [Viewer components](#viewer-components)
@@ -37,7 +38,11 @@ type
     class function ToUnsafeHtml(const Source: string;
       const Dialect: TMarkdownDialect = TMarkdownDialect.CommonMark): string;
     class function Parse(const Source: string;
-      const Dialect: TMarkdownDialect = TMarkdownDialect.CommonMark): IMarkdownDocument;
+      const Dialect: TMarkdownDialect = TMarkdownDialect.CommonMark): IMarkdownDocument; overload;
+    class function Parse(const Source: string; const Dialect: TMarkdownDialect;
+      const Extensions: TMarkdownSyntaxExtensions): IMarkdownDocument; overload;
+    class function PipelineFor(const Dialect: TMarkdownDialect;
+      const Extensions: TMarkdownSyntaxExtensions): IMarkdownPipeline;
     class function ToMarkdown(const Document: IMarkdownDocument): string;
     class function CreateIncrementalParser(
       const Dialect: TMarkdownDialect = TMarkdownDialect.CommonMark): IMarkdownIncrementalParser;
@@ -49,6 +54,13 @@ type
 
 `TMarkdownDialect` (unit `Markdown4D.Defines`) is `(CommonMark, Gfm)`. The
 facade caches one pipeline per dialect and rendering mode.
+
+`TMarkdownSyntaxExtensions` (same unit) is a set of syntax no dialect includes;
+for now that is `WikiLinks` (see [Wiki links](#wiki-links)). The `Parse`
+overload that takes the set parses with it, and `PipelineFor` returns the
+cached pipeline of a dialect with those extensions on top, safe the way
+`ToHtml` is, for `ToHtml(Source)` on the pipeline, for
+`TMarkdownIncrementalParser.CreateParser` or for a viewer's `Pipeline`.
 
 `ToHtml` renders safely: raw HTML becomes `<!-- raw HTML omitted -->`, and a
 link or image destination using `javascript:`, `vbscript:`, `file:` or a
@@ -223,6 +235,7 @@ Query a node for a richer interface with `as` or `Supports`:
 | `IMarkdownList` | `IsOrdered`, `StartNumber`, `IsTight` |
 | `IMarkdownText` | `Literal` (also used for code spans, HTML blocks, inline HTML) |
 | `IMarkdownLink` | `Destination`, `Title` (also used for images and autolinks) |
+| `IMarkdownWikiLink` | `Target`, `Heading`, `Text` of a `[[target#heading\|text]]` link; extends `IMarkdownLink` (see [Wiki links](#wiki-links)) |
 | `IMarkdownMath` | `Literal` (the LaTeX source), `IsDisplay`; extends `IMarkdownText` |
 | `IMarkdownCustomInline` | `NodeName` (extension inline nodes such as strikethrough) |
 | `IMarkdownTableRow` | `IsHeader` |
@@ -284,7 +297,9 @@ const Html = TMarkdown.ToHtml(Doc);
 Unit `Markdown4D.Toc`. `TMarkdownToc.FromDocument` walks the headings of any
 document and returns a nested `IMarkdownToc`. Each `IMarkdownTocEntry` carries
 `Caption`, `Level`, `Anchor` (a GitHub-style slug, de-duplicated with a numeric
-suffix), `SourceLine`, and nested `Children`.
+suffix), `SourceLine`, and nested `Children`. `TMarkdownToc.AnchorFor(Caption)`
+answers the anchor of a heading with that text without a document at hand,
+before any suffix: `Getting started` gives `getting-started`.
 
 ```pascal
 uses
@@ -372,6 +387,90 @@ anchor (see `ScrollToAnchor`). The paragraph stays in the document and carries
 the list: `TMarkdownTocMarkers.TryGetContents(Node, Contents)` in unit
 `Markdown4D.Extensions.Toc`. The viewers draw the list in place of the marker;
 the HTML renderer and the markdown writer keep the marker as text.
+
+## Wiki links
+
+Links written the way Obsidian writes them are an extension that is off unless
+the application turns it on. No dialect includes it, so the CommonMark and GFM
+corpora read exactly as before.
+
+| Source | Target | Heading | Shown |
+|--------|--------|---------|-------|
+| `[[Note]]` | `Note` | | Note |
+| `[[Note\|some text]]` | `Note` | | some text |
+| `[[Note#A heading]]` | `Note` | `A heading` | Note > A heading |
+| `[[Note#A heading\|some text]]` | `Note` | `A heading` | some text |
+| `[[#A heading]]` | | `A heading` | A heading |
+| `[[Folder/Note]]` | `Folder/Note` | | Folder/Note |
+
+Turn it on in one of three ways:
+
+```pascal
+uses
+  Markdown4D,
+  Markdown4D.Defines,
+  Markdown4D.Pipeline,
+  Markdown4D.Extensions.WikiLinks;
+
+// The facade, with its cached pipeline.
+const Document = TMarkdown.Parse(Source, TMarkdownDialect.Gfm, [TMarkdownSyntaxExtension.WikiLinks]);
+const Html = TMarkdown.PipelineFor(TMarkdownDialect.Gfm, [TMarkdownSyntaxExtension.WikiLinks]).ToHtml(Source);
+
+// A pipeline of your own.
+const Pipeline = TMarkdownPipeline.Create.UseGfm.Use(TWikiLinkExtension.Create).Build;
+
+// A viewer, and the editor beside it.
+Viewer.SyntaxExtensions := [TMarkdownSyntaxExtension.WikiLinks];
+Editor.SyntaxExtensions := [TMarkdownSyntaxExtension.WikiLinks];
+```
+
+The rules:
+
+- The first `|` ends the address and starts the text; the first `#` in the
+  address starts the heading. Blanks around target, heading and text are
+  dropped. `[[Note|]]` shows the target.
+- The link sits on one line and holds no brackets: a line break, a `[` or a
+  single `]` before the `]]` leaves the whole thing as text, so in
+  `[[a [[b]] c]]` only `[[b]]` is a link.
+- A link that names neither a target nor a heading stays text: `[[]]`, `[[|]]`,
+  `[[|text]]`, `[[#]]`.
+- Code spans and code blocks are left alone, and `\[[Note]]` is text.
+- `[[Note]]` wins over a reference definition `[Note]: /url`; without the
+  extension that source is a reference link between two brackets.
+- `[[_TOC_]]` stays the [table of contents](#table-of-contents) marker.
+- `![[Note]]`, Obsidian's embed, is not read: it stays text.
+- In a table cell the pipe of `[[Note|text]]` belongs to the link and does not
+  end the cell. `[[Note\|text]]` reads the same, with or without the extension.
+
+**In the tree** a wiki link is a node of kind `Link` that also answers
+`IMarkdownWikiLink` (unit `Markdown4D.Ast.Interfaces`), so code that handles
+links handles it unchanged and `Supports(Node, IMarkdownWikiLink, WikiLink)`
+tells the two apart. `Target`, `Heading` and `Text` are what the source spells;
+`Text` is empty for a link without a pipe. Its one child is the text a reader
+sees. `Destination` is the target as a relative address, percent-encoded, with
+the heading as the anchor `TMarkdownToc.AnchorFor` gives it:
+`[[My note#A heading]]` has `My%20note#a-heading`, and `[[#A heading]]` has
+`#a-heading`.
+
+**In HTML** it is an anchor with that destination and the class `wikilink`:
+`<a href="My%20note#a-heading" class="wikilink">My note &gt; A heading</a>`.
+The library does not know where the documents live, so the address is the name
+as written; map it in the application, or with CSS and script on the class.
+
+**In markdown** the writer writes `[[target#heading|text]]` back, and `\|` for
+the pipe inside a table.
+
+**In the viewers** it looks and hovers like any link. A click raises
+`OnWikiLinkClick` with the target and the heading, and `OnLinkClick` with the
+destination when that event has no handler. A link to a heading of the document
+itself, `[[#A heading]]`, scrolls there and raises nothing, like a `#anchor`
+link. Finding the file a target names is up to the application; to show a
+heading of the document it opened, it calls
+`ScrollToAnchor(TMarkdownToc.AnchorFor(Heading))`. Copy as Markdown takes the
+link whole when the selection covers all it shows.
+
+**In the editors** `SyntaxExtensions` colours the brackets, the target and the
+text as it does for a link.
 
 ## Math
 
@@ -578,6 +677,7 @@ same.
 | `ThemePreset` | `TMarkdownThemePreset` | `Light` / `Dark`, editable in the Object Inspector |
 | `Images` | `TMarkdownViewerImageSettings` | How image destinations are resolved and fetched (see below) |
 | `Zoom` | `Integer` | In percent (default `100`, from `25` to `500`). Every font, spacing and image grows with it; the theme the application assigned stays as it is. Ctrl+wheel and Ctrl+Plus/Minus step through the levels browsers use (25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500), Ctrl+0 resets it. The line at the top of the view stays there, and a document that lays out slowly waits until the wheel rests |
+| `SyntaxExtensions` | `TMarkdownSyntaxExtensions` | Syntax on top of GFM, each off unless named (default `[]`). `WikiLinks` reads `[[target]]` and `[[target\|text]]` as links (see [Wiki links](#wiki-links)). Setting it parses `Text` again |
 | `CopyAsMarkdown` | `Boolean` | Offers `Copy as Markdown` on the context menu and `Ctrl+Shift+C` (default `True`). Off, the menu leaves the entry out and `Ctrl+Shift+C` copies plain text, for an application that keeps the source to itself |
 | `FormulaCopyText` | `TMarkdownFormulaCopyText` | How a whole formula copies as text. `TeX` (default) is its source between dollar signs, which pastes back as the same formula; `Readable` is UnicodeMath, as Word copies an equation, and for a formula that is a table its cells apart by tabs and its rows by line breaks (see [In the viewers](#in-the-viewers)) |
 | `TextRendering` | `TMarkdownTextRendering` | VCL only. `DirectWrite` (default) draws emoji in colour; `Gdi` draws them in one colour. Line heights are the same in both, and widths match except where DirectWrite kerns a pair of letters such as `AV` |
@@ -604,6 +704,7 @@ same.
 | `IsAutoScrolling: Boolean` | True while middle-click autoscroll runs |
 | `ZoomIn` / `ZoomOut` / `ResetZoom` | Step `Zoom` to the next level up or down, or back to 100, as the keys do |
 | `Relayout` | Lay the document out again with the same text, keeping the scroll position and the selection as a width change does, for an extension whose drawing depends on `ExtensionData` that changed |
+| `Pipeline: IMarkdownPipeline` | What `Text` is parsed with: GFM with `SyntaxExtensions` on top, unless the application sets a pipeline of its own, for instance one with an inline parser it wrote. Setting it parses `Text` again; setting `SyntaxExtensions` afterwards replaces it |
 | `ExtensionData: IMarkdownExtensionData` | What extensions keep for this viewer, each under its own name; a block override reads it from its context, so two viewers that show the same text each keep their own (see [EXTENSIONS.md](EXTENSIONS.md)) |
 | `TryGetSelectionSourceSegment(out Segment: TMarkdownSegment): Boolean` | The stretch of markdown the selection was rendered from, so an editor can format exactly those characters; `False` when there is no selection or the runs carry no source |
 | `ContentHeight: Integer` | Laid-out document height, for auto-sizing |
@@ -618,6 +719,7 @@ same.
 | Event | Signature | Raised when |
 |-------|-----------|-------------|
 | `OnLinkClick` | `(const Sender: TObject; const Url: string)` | A link is clicked. A `#...` link to a heading or another target in the document (see `ScrollToAnchor`) scrolls there instead and raises nothing |
+| `OnWikiLinkClick` | `(const Sender: TObject; const Target, Heading: string)` | A wiki link is clicked, with the target and the heading as the document spells them; either may be empty. Without a handler the click raises `OnLinkClick` with the destination. A link to a heading of the document itself scrolls there and raises nothing (see [Wiki links](#wiki-links)) |
 | `OnLinkHover` | `(const Sender: TObject; const Url: string)` | The hovered link changes (`''` on leave) |
 | `OnResolveImage` | `(const Sender: TObject; const Url: string; const Picture/Bitmap; var Handled: Boolean)` | An image needs resolving; set `Handled` to supply it yourself |
 | `OnRemoteImageRequest` | `(const Sender: TObject; const Url: string; var Allow: Boolean)` | About to fetch a remote image. `Allow` arrives holding `Images.AllowRemote`; clear it to refuse this address |
@@ -760,6 +862,7 @@ control lives in `Markdown4D.Vcl.Editor`, the FMX control in
 | `Text` | `string` | The markdown source |
 | `ThemePreset` | `TMarkdownThemePreset` | `Light` / `Dark` |
 | `ShowLineNumbers` | `Boolean` | Gutter line numbers (default `False`) |
+| `SyntaxExtensions` | `TMarkdownSyntaxExtensions` | Syntax on top of GFM that the editor colours (default `[]`); set it to what the viewer beside it reads |
 | `TextRendering` | `TMarkdownTextRendering` | VCL only, as in the viewer (default `DirectWrite`) |
 | `Zoom` | `Integer` | In percent, as in the viewer: the text, its line height and the gutter grow with it, with the same keys and levels. The source line at the top of the view stays there. Editor and attached preview zoom independently; a host that wants them together sets one from the other's `OnZoomChange` |
 | `AutoScroll` | `Boolean` | Middle-click autoscroll, as in the viewer. Default `True`, except in the FMX editor on Linux, where the middle button pastes the primary selection |

@@ -63,6 +63,7 @@ no DLL of its own, no package manager involved. Delphi 12 Athens and Delphi
 | Mermaid extension | `mermaid` fences drawn natively: flowchart, sequence, pie, class diagram |
 | Math | `$...$` and `$$` blocks set on the canvas: fractions, roots, limits, matrices, stretchy delimiters, `\color`, `\href`; `\(...\)` HTML for KaTeX and MathJax |
 | Raw HTML in the viewer | The allowed subset renders through the ordinary path and `<details>` sections fold open and closed; `<script>` and `<style>` are dropped with their content |
+| Wiki links | Opt-in `[[target]]`, `[[target#heading]]` and `[[target\|text]]` links, as Obsidian writes them; the viewer hands the click to the application |
 | Extension API | Block/inline parsers, delimiter processors, renderer hooks, document processors, block overrides |
 
 The document builder, the table of contents, the HTML renderer's safety modes

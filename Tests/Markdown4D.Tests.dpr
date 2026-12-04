@@ -12,6 +12,7 @@ uses
   Markdown4D.Color.Names.Tests in 'Markdown4D.Color.Names.Tests.pas',
   Markdown4D.Extensions.Alerts.Tests in 'Markdown4D.Extensions.Alerts.Tests.pas',
   Markdown4D.Extensions.Toc.Tests in 'Markdown4D.Extensions.Toc.Tests.pas',
+  Markdown4D.Extensions.WikiLinks.Tests in 'Markdown4D.Extensions.WikiLinks.Tests.pas',
   Markdown4D.Math.Layout.Tests in 'Markdown4D.Math.Layout.Tests.pas',
   Markdown4D.Math.MathML.Tests in 'Markdown4D.Math.MathML.Tests.pas',
   Markdown4D.Math.UnicodeMath.Tests in 'Markdown4D.Math.UnicodeMath.Tests.pas',

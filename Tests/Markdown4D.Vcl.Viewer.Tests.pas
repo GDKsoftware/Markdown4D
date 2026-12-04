@@ -62,7 +62,9 @@ type
       FClickCount: Integer;
       FDoubleClickCount: Integer;
       FLinkClickCount: Integer;
-    function NewHostedViewer: TTestableVclViewer;
+      FWikiLinkClickCount: Integer;
+      FWikiLinkTarget: string;
+      FWikiLinkHeading: string;    function NewHostedViewer: TTestableVclViewer;
     // What Ctrl+Insert leaves on a clipboard that held 'earlier' while another
     // thread keeps it open for HoldMilliseconds.
     function CopiedOverHeldClipboard(const HoldMilliseconds: Cardinal): string;
@@ -79,6 +81,9 @@ type
     procedure RecordClick(Sender: TObject);
     procedure RecordDoubleClick(Sender: TObject);
     procedure RecordLinkClick(const Sender: TObject; const Url: string);
+    procedure RecordWikiLinkClick(const Sender: TObject; const Target, Heading: string);
+    function NewWikiLinkViewer(const Markdown: string): TTestableVclViewer;
+    class procedure ClickFirstTextRun(const Viewer: TTestableVclViewer); static;
     class function FirstTextRunBounds(const Viewer: TMarkdownViewer): TLayoutRectF; static;
     procedure RecordExtensionError(const Sender: TObject; const Extension: string; const Error: Exception);
 
@@ -207,6 +212,23 @@ type
     procedure Click_OnLinkToUnknownAnchor_RaisesOnLinkClick;
 
     [Test]
+    procedure Click_OnWikiLink_RaisesOnWikiLinkClickWithTargetAndHeading;
+
+    [Test]
+    procedure Click_OnWikiLinkWithoutItsOwnHandler_RaisesOnLinkClick;
+
+    [Test]
+    procedure Click_OnWikiLinkToHeadingOfTheDocument_ScrollsThere;
+
+    [Test]
+    procedure Click_OnWikiLinkSyntaxWithTheExtensionOff_RaisesNoLinkClick;
+
+    [Test]
+    procedure SyntaxExtensions_SetAfterText_ReadsTheTextAgain;
+
+    [Test]
+    procedure Pipeline_OfTheApplication_IsWhatTextIsParsedWith;
+    [Test]
     procedure Drag_PastThreshold_RaisesNoClick;
 
     [Test]
@@ -248,7 +270,14 @@ uses
   Markdown4D.Tests.ClipboardHold,
   Markdown4D.Tests.ClipboardSnapshot,
   Markdown4D.Tests.DisplayList.Helpers,
-  Markdown4D.Tests.BoxOverride;
+  Markdown4D.Tests.BoxOverride,
+  Markdown4D.Defines,
+  Markdown4D.Pipeline,
+  Markdown4D.Extensions.WikiLinks;
+
+const
+  WikiLinkMarkdown = '[[note#A heading|text]]';
+  WikiLinkToHeadingMarkdown = '[[#Target]]'#10#10'one'#10#10'two'#10#10'three'#10#10'four'#10#10'five'#10#10'six'#10#10'## Target';
 
 function TTestableVclViewer.SimulateWheel(const WheelDelta: Integer; const Shift: TShiftState): Boolean;
 begin
@@ -301,6 +330,9 @@ begin
   FClickCount := 0;
   FDoubleClickCount := 0;
   FLinkClickCount := 0;
+  FWikiLinkClickCount := 0;
+  FWikiLinkTarget := '';
+  FWikiLinkHeading := '';
 end;
 
 function TMarkdownVclViewerTests.NewHostedViewer: TTestableVclViewer;
@@ -964,6 +996,95 @@ begin
   Viewer.SendMouse(WM_LBUTTONUP, Center.X, Center.Y);
 
   Assert.AreEqual(1, FLinkClickCount);
+end;
+
+procedure TMarkdownVclViewerTests.Click_OnWikiLink_RaisesOnWikiLinkClickWithTargetAndHeading;
+begin
+  const Viewer = NewWikiLinkViewer(WikiLinkMarkdown);
+  Viewer.OnWikiLinkClick := RecordWikiLinkClick;
+
+  ClickFirstTextRun(Viewer);
+
+  Assert.AreEqual(1, FWikiLinkClickCount);
+  Assert.AreEqual('note', FWikiLinkTarget);
+  Assert.AreEqual('A heading', FWikiLinkHeading);
+  Assert.AreEqual(0, FLinkClickCount, 'The wiki link has a handler of its own');
+end;
+
+procedure TMarkdownVclViewerTests.Click_OnWikiLinkWithoutItsOwnHandler_RaisesOnLinkClick;
+begin
+  const Viewer = NewWikiLinkViewer(WikiLinkMarkdown);
+
+  ClickFirstTextRun(Viewer);
+
+  Assert.AreEqual(1, FLinkClickCount);
+end;
+
+procedure TMarkdownVclViewerTests.Click_OnWikiLinkToHeadingOfTheDocument_ScrollsThere;
+begin
+  const Viewer = NewWikiLinkViewer(WikiLinkToHeadingMarkdown);
+  Viewer.OnWikiLinkClick := RecordWikiLinkClick;
+
+  ClickFirstTextRun(Viewer);
+
+  Assert.AreEqual(0, FWikiLinkClickCount);
+  Assert.AreEqual(0, FLinkClickCount);
+  Assert.IsTrue(Viewer.ScrollOffset > 0, 'The viewer should have scrolled to the heading');
+end;
+
+procedure TMarkdownVclViewerTests.Click_OnWikiLinkSyntaxWithTheExtensionOff_RaisesNoLinkClick;
+begin
+  const Viewer = NewClickRecordingViewer(WikiLinkMarkdown);
+  Viewer.OnWikiLinkClick := RecordWikiLinkClick;
+
+  ClickFirstTextRun(Viewer);
+
+  Assert.AreEqual(0, FWikiLinkClickCount);
+  Assert.AreEqual(0, FLinkClickCount);
+  Assert.AreEqual(1, FClickCount, 'Without the extension the brackets are text');
+end;
+
+procedure TMarkdownVclViewerTests.SyntaxExtensions_SetAfterText_ReadsTheTextAgain;
+begin
+  const Viewer = NewClickRecordingViewer(WikiLinkMarkdown);
+  Viewer.OnWikiLinkClick := RecordWikiLinkClick;
+
+  Viewer.SyntaxExtensions := [TMarkdownSyntaxExtension.WikiLinks];
+  ClickFirstTextRun(Viewer);
+
+  Assert.AreEqual(1, FWikiLinkClickCount);
+end;
+
+procedure TMarkdownVclViewerTests.Pipeline_OfTheApplication_IsWhatTextIsParsedWith;
+begin
+  const Viewer = NewClickRecordingViewer(WikiLinkMarkdown);
+  Viewer.OnWikiLinkClick := RecordWikiLinkClick;
+
+  Viewer.Pipeline := TMarkdownPipeline.Create.UseGfm.Use(TWikiLinkExtension.Create).Build;
+  ClickFirstTextRun(Viewer);
+
+  Assert.AreEqual(1, FWikiLinkClickCount);
+end;
+
+function TMarkdownVclViewerTests.NewWikiLinkViewer(const Markdown: string): TTestableVclViewer;
+begin
+  Result := NewClickRecordingViewer(Markdown);
+  Result.SyntaxExtensions := [TMarkdownSyntaxExtension.WikiLinks];
+end;
+
+class procedure TMarkdownVclViewerTests.ClickFirstTextRun(const Viewer: TTestableVclViewer);
+begin
+  const Center = FirstTextRunCenter(Viewer);
+
+  Viewer.SendMouse(WM_LBUTTONDOWN, Center.X, Center.Y);
+  Viewer.SendMouse(WM_LBUTTONUP, Center.X, Center.Y);
+end;
+
+procedure TMarkdownVclViewerTests.RecordWikiLinkClick(const Sender: TObject; const Target, Heading: string);
+begin
+  Inc(FWikiLinkClickCount);
+  FWikiLinkTarget := Target;
+  FWikiLinkHeading := Heading;
 end;
 
 procedure TMarkdownVclViewerTests.Click_OnLink_RaisesOnlyOnLinkClick;

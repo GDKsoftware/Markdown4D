@@ -46,6 +46,12 @@ const
 type
   TMarkdownDialect = (CommonMark, Gfm);
 
+  // Syntax a dialect does not include and an application turns on by name.
+  // WikiLinks reads [[target]] and [[target|text]] as links.
+  TMarkdownSyntaxExtension = (WikiLinks);
+
+  TMarkdownSyntaxExtensions = set of TMarkdownSyntaxExtension;
+
   EMarkdownError = class(Exception);
 
   EMarkdownNotImplemented = class(EMarkdownError);

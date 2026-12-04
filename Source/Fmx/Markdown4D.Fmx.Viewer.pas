@@ -14,7 +14,9 @@ uses
   FMX.Controls,
   FMX.Graphics,
   FMX.Menus,
+  Markdown4D.Defines,
   Markdown4D.Ast.Interfaces,
+  Markdown4D.Extensions.Interfaces,
   Markdown4D.Layout.Interfaces,
   Markdown4D.Layout.DisplayList,
   Markdown4D.Theme,
@@ -37,6 +39,11 @@ uses
 
 type
   TMarkdownLinkClickEvent = procedure(const Sender: TObject; const Url: string) of object;
+
+  // A click on a link written as [[target#heading]]. Either part may be empty,
+  // and both are what the document spells: finding the document the target
+  // names is up to the handler.
+  TMarkdownWikiLinkClickEvent = procedure(const Sender: TObject; const Target, Heading: string) of object;
 
   TMarkdownLinkHoverEvent = procedure(const Sender: TObject; const Url: string) of object;
 
@@ -110,6 +117,8 @@ type
       FPressedDisclosureKey: Integer;
       FHoveredLinkUrl: string;
       FOnLinkClick: TMarkdownLinkClickEvent;
+      FOnWikiLinkClick: TMarkdownWikiLinkClickEvent;
+      FSyntaxExtensions: TMarkdownSyntaxExtensions;
       FOnLinkHover: TMarkdownLinkHoverEvent;
       FOnResolveImage: TMarkdownResolveImageEvent;
       FOnRemoteImageRequest: TMarkdownRemoteImageEvent;
@@ -153,6 +162,10 @@ type
     procedure UpdateHoverCursor(const Point: TLayoutPointF);
     procedure SetHoveredLinkUrl(const Value: string);
     function TryFindLinkUrl(const Point: TLayoutPointF; out Url: string): Boolean;
+    function TryFindWikiLink(const Point: TLayoutPointF; out WikiLink: IMarkdownWikiLink): Boolean;
+    procedure SetSyntaxExtensions(const Value: TMarkdownSyntaxExtensions);
+    function GetPipeline: IMarkdownPipeline;
+    procedure SetPipeline(const Value: IMarkdownPipeline);
     procedure UpdateCodeHover(const Point: TLayoutPointF);
     procedure RefreshCodeHover;
     function PointOnCopyButton(const Point: TLayoutPointF): Boolean;
@@ -283,6 +296,10 @@ type
     // override reads it from its context, so two viewers that show the same
     // text each keep their own.
     property ExtensionData: IMarkdownExtensionData read GetExtensionData;
+    // What Text is parsed with: GitHub Flavored Markdown with SyntaxExtensions
+    // on top, unless a pipeline of the application's own is set here. Setting
+    // SyntaxExtensions afterwards replaces it again.
+    property Pipeline: IMarkdownPipeline read GetPipeline write SetPipeline;
     property ContentHeight: Integer read GetContentHeight;
     property ScrollOffset: Single read GetScrollOffset write SetScrollPosition;
     property DisplayList: IMarkdownDisplayList read GetDisplayList;
@@ -317,6 +334,10 @@ type
     property Visible;
     property Width;
     property OnLinkClick: TMarkdownLinkClickEvent read FOnLinkClick write FOnLinkClick;
+    // Raised for a click on a wiki link instead of OnLinkClick. Left
+    // unassigned, the click raises OnLinkClick with the destination of the
+    // link, as for any other link.
+    property OnWikiLinkClick: TMarkdownWikiLinkClickEvent read FOnWikiLinkClick write FOnWikiLinkClick;
     property OnLinkHover: TMarkdownLinkHoverEvent read FOnLinkHover write FOnLinkHover;
     property OnResolveImage: TMarkdownResolveImageEvent read FOnResolveImage write FOnResolveImage;
     property OnRemoteImageRequest: TMarkdownRemoteImageEvent read FOnRemoteImageRequest
@@ -336,6 +357,10 @@ type
     // menu leaves the entry out and Ctrl+Shift+C copies plain text, for an
     // application that keeps the source to itself.
     property CopyAsMarkdown: Boolean read FCopyAsMarkdown write FCopyAsMarkdown default True;
+    // Syntax on top of GitHub Flavored Markdown, each off unless named here:
+    // WikiLinks reads [[target]] and [[target|text]] as links.
+    property SyntaxExtensions: TMarkdownSyntaxExtensions read FSyntaxExtensions write SetSyntaxExtensions
+      default [];
     // How a whole formula copies as text: as its TeX between dollar signs, or
     // Readable, as text a reader takes in without knowing TeX: UnicodeMath,
     // as Word copies an equation, and a formula that is a table as its cells.
@@ -360,6 +385,7 @@ uses
   Markdown4D.Fmx.Glyphs,
   Markdown4D.Fmx.ImageDecoder,
   Markdown4D.Layout.Defaults,
+  Markdown4D,
   Markdown4D.Layout.HitTest,
   Markdown4D.Layout.Renderer,
   Markdown4D.Viewer.Clipboard,
@@ -1063,8 +1089,52 @@ begin
   if IsFollowedHere then
     Exit;
 
+  var WikiLink: IMarkdownWikiLink;
+  const IsWikiLinkClick = (Assigned(FOnWikiLinkClick) and TryFindWikiLink(ContentPointOf(X, Y), WikiLink));
+  if IsWikiLinkClick then
+  begin
+    FOnWikiLinkClick(Self, WikiLink.Target, WikiLink.Heading);
+    Exit;
+  end;
+
   if Assigned(FOnLinkClick) then
     FOnLinkClick(Self, PressedUrl);
+end;
+
+function TMarkdownViewer.TryFindWikiLink(const Point: TLayoutPointF; out WikiLink: IMarkdownWikiLink): Boolean;
+begin
+  WikiLink := nil;
+  if FModel.DisplayList = nil then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  var Link: IMarkdownLink;
+  Result := TMarkdownHitTester.TryFindLink(FModel.DisplayList, Point, Link) and
+    Supports(Link, IMarkdownWikiLink, WikiLink);
+end;
+
+procedure TMarkdownViewer.SetSyntaxExtensions(const Value: TMarkdownSyntaxExtensions);
+begin
+  if Value = FSyntaxExtensions then
+    Exit;
+
+  FSyntaxExtensions := Value;
+  SetPipeline(TMarkdown.PipelineFor(TMarkdownDialect.Gfm, Value));
+end;
+
+function TMarkdownViewer.GetPipeline: IMarkdownPipeline;
+begin
+  Result := FModel.Pipeline;
+end;
+
+procedure TMarkdownViewer.SetPipeline(const Value: IMarkdownPipeline);
+begin
+  ClearCodeHover;
+  FModel.Pipeline := Value;
+  ResolvePendingImages;
+  RedrawContent;
 end;
 
 procedure TMarkdownViewer.FinishDisclosureClick(const X, Y: Single);
