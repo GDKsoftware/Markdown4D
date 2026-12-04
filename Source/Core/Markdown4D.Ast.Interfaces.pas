@@ -108,6 +108,23 @@ type
     property Title: string read GetTitle;
   end;
 
+  // A link written as [[target]], [[target#heading]] or [[#heading]], with or
+  // without |text before the closing brackets. Its kind is Link, so whatever
+  // handles a link handles this one too; Supports tells the two apart. Target
+  // and Heading are what the source spells, trimmed. Text is what follows the
+  // pipe and is empty for a link without one; the children hold what a reader
+  // sees either way. Destination is the target as a relative address, with
+  // the heading as the anchor a table of contents gives it.
+  IMarkdownWikiLink = interface(IMarkdownLink)
+    ['{4F0B7C1E-6A2D-4C39-9E58-1D7A3B5C8F26}']
+    function GetTarget: string;
+    function GetHeading: string;
+    function GetText: string;
+    property Target: string read GetTarget;
+    property Heading: string read GetHeading;
+    property Text: string read GetText;
+  end;
+
   IMarkdownVisitor = interface
     ['{B5CA32F0-4236-4AAA-845B-6C4F94D3E52E}']
     procedure VisitDocument(const Node: IMarkdownDocument);

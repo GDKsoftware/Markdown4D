@@ -47,6 +47,9 @@ type
   private
     const
       HeadingMarkdown = '# Heading';
+      WikiLinkMarkdown = '[[note]]';
+      PaintWidth = 200;
+      PaintHeight = 60;
       SelectableText = 'alpha beta';
       FirstWord = 'alpha';
       TextAfterFirstWord = ' beta';
@@ -97,6 +100,8 @@ type
     class function ManyLines(const Count: Integer): string; static;
     class function OneWrappedLine: string; static;
     class function ContentHeightOf(const Editor: TMarkdownEditor): Integer; static;
+    class function PaintedPixels(const Editor: TMarkdownEditor): TArray<TColor>; static;
+    class function CountDifferentPixels(const First, Second: TArray<TColor>): Integer; static;
 
   public
     [Test]
@@ -162,6 +167,12 @@ type
 
     [Test]
     procedure OffscreenPaint_HeadingDiffersFromPlainPixels;
+
+    [Test]
+    procedure SyntaxExtensions_Default_IsEmpty;
+
+    [Test]
+    procedure SyntaxExtensions_WikiLinks_PaintsTheLinkAsALink;
 
     [Test]
     procedure Click_PlacesCaretAtClickedTextPosition;
@@ -384,6 +395,7 @@ uses
   Vcl.ExtCtrls,
   Vcl.Clipbrd,
   Vcl.Graphics,
+  Markdown4D.Defines,
   Markdown4D.Tests.Pipeline.Helpers;
 
 procedure TTestableVclEditor.SimulateMouseDown(const X, Y: Integer; const Shift: TShiftState);
@@ -654,6 +666,57 @@ begin
     Assert.AreNotEqual<TColor>(clWhite, Bitmap.Canvas.Pixels[1, 1]);
   finally
     Bitmap.Free;
+  end;
+end;
+
+procedure TMarkdownVclEditorTests.SyntaxExtensions_Default_IsEmpty;
+begin
+  const Actual = FEditor.SyntaxExtensions;
+
+  Assert.IsTrue(Actual = [], 'The editor colours no syntax beyond GFM unless asked to');
+end;
+
+procedure TMarkdownVclEditorTests.SyntaxExtensions_WikiLinks_PaintsTheLinkAsALink;
+begin
+  FEditor.Text := WikiLinkMarkdown;
+  const PlainPixels = PaintedPixels(FEditor);
+
+  FEditor.SyntaxExtensions := [TMarkdownSyntaxExtension.WikiLinks];
+  const LinkPixels = PaintedPixels(FEditor);
+
+  const DifferentPixels = CountDifferentPixels(PlainPixels, LinkPixels);
+  Assert.IsTrue(DifferentPixels > 0, 'With WikiLinks the brackets and the target take the colours of a link');
+end;
+
+class function TMarkdownVclEditorTests.PaintedPixels(const Editor: TMarkdownEditor): TArray<TColor>;
+begin
+  const Bitmap = TBitmap.Create;
+  try
+    Bitmap.SetSize(PaintWidth, PaintHeight);
+    Editor.PaintTo(Bitmap);
+
+    SetLength(Result, PaintWidth * PaintHeight);
+    for var YIndex := 0 to PaintHeight - 1 do
+    begin
+      for var XIndex := 0 to PaintWidth - 1 do
+      begin
+        Result[YIndex * PaintWidth + XIndex] := Bitmap.Canvas.Pixels[XIndex, YIndex];
+      end;
+    end;
+  finally
+    Bitmap.Free;
+  end;
+end;
+
+class function TMarkdownVclEditorTests.CountDifferentPixels(const First, Second: TArray<TColor>): Integer;
+begin
+  Result := 0;
+
+  for var Index := 0 to High(First) do
+  begin
+    const IsDifferent = (First[Index] <> Second[Index]);
+    if IsDifferent then
+      Inc(Result);
   end;
 end;
 

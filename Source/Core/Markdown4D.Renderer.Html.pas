@@ -32,6 +32,7 @@ type
       HeadingCloseFormat = '</h%d>';
       OrderedListStartFormat = '<ol start="%d">';
       AnchorOpenFormat = '<a href="%s"';
+      WikiLinkClassAttribute = ' class="wikilink"';
       ImageOpenFormat = '<img src="%s" alt="';
       TitleAttributeFormat = ' title="%s"';
       AnchorCloseTag = '</a>';
@@ -603,6 +604,9 @@ begin
   const EscapedHref = EscapeHtml(Href);
   const AnchorOpen = Format(AnchorOpenFormat, [EscapedHref]);
   FOutput.Append(AnchorOpen);
+
+  if Supports(Node, IMarkdownWikiLink) then
+    FOutput.Append(WikiLinkClassAttribute);
 
   const HasTitle = (Node.Title <> '');
   if HasTitle then

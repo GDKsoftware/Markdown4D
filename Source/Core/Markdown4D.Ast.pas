@@ -137,6 +137,19 @@ type
     function GetTitle: string;
   end;
 
+  TMarkdownWikiLinkNode = class(TMarkdownLinkNode, IMarkdownWikiLink)
+  private
+    FTarget: string;
+    FHeading: string;
+    FText: string;
+
+  public
+    constructor Create(const Destination, Target, Heading, Text: string);
+    function GetTarget: string;
+    function GetHeading: string;
+    function GetText: string;
+  end;
+
 implementation
 
 uses
@@ -452,6 +465,30 @@ end;
 function TMarkdownLinkNode.GetTitle: string;
 begin
   Result := FTitle;
+end;
+
+constructor TMarkdownWikiLinkNode.Create(const Destination, Target, Heading, Text: string);
+begin
+  inherited Create(TMarkdownNodeKind.Link, Destination, '');
+
+  FTarget := Target;
+  FHeading := Heading;
+  FText := Text;
+end;
+
+function TMarkdownWikiLinkNode.GetTarget: string;
+begin
+  Result := FTarget;
+end;
+
+function TMarkdownWikiLinkNode.GetHeading: string;
+begin
+  Result := FHeading;
+end;
+
+function TMarkdownWikiLinkNode.GetText: string;
+begin
+  Result := FText;
 end;
 
 end.

@@ -44,6 +44,9 @@ type
     // FromDocument gives the headings.
     class function TryFindHeading(const Document: IMarkdownDocument; const Anchor: string;
                                   out Heading: IMarkdownHeading): Boolean;
+    // The anchor a heading with this text gets when no heading before it has
+    // the same text: Getting started becomes getting-started.
+    class function AnchorFor(const Caption: string): string;
   end;
 
 implementation
@@ -138,6 +141,11 @@ begin
   finally
     Builder.Free;
   end;
+end;
+
+class function TMarkdownToc.AnchorFor(const Caption: string): string;
+begin
+  Result := TMarkdownTocBuilder.Slugify(Caption);
 end;
 
 constructor TMarkdownTocBuilder.Create;

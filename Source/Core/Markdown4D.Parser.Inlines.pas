@@ -18,6 +18,7 @@ uses
   Markdown4D.Parser.References,
   Markdown4D.Parser.SourceMap,
   Markdown4D.Parser.LinkSyntax,
+  Markdown4D.Parser.WikiLinkSyntax,
   Markdown4D.Parser.HtmlBlocks,
   Markdown4D.Ast.Interfaces,
   Markdown4D.Ast;
@@ -101,6 +102,8 @@ type
       StrongDelimiterCount = 2;
       CollapsedLabelLength = 2;
       TaskMarkerLength = 3;
+      WikiLinkBreadcrumbSeparator = ' > ';
+      WikiLinkDestinationFormat = '%s#%s';
       RuleOfThreeDivisor = 3;
       OpenersBottomBucketsPerChar = 6;
       MaxMathDelimiterLength = 2;
@@ -164,6 +167,14 @@ type
     procedure EmitLink(const Opener: TInlineBracket; const Destination, Title: string);
     procedure CloseBracketsAfterLink(const IsImage: Boolean);
     function TryParseTaskListMarker: Boolean;
+    function TryParseWikiLink: Boolean;
+    procedure EmitWikiLink(const Match: TWikiLinkMatch);
+    procedure AddWikiLinkShownText(const Node: TMarkdownAstNode; const Match: TWikiLinkMatch);
+    procedure AddWikiLinkPart(const Node: TMarkdownAstNode; const Span: TWikiLinkSpan);
+    procedure AddWikiLinkShownNode(const Node: TMarkdownAstNode; const Literal: string;
+                                   const ContentStart, ContentEnd: Integer);
+    procedure DeactivateLinkBrackets;
+    class function WikiLinkDestination(const Target, Heading: string): string; static;
     function TryParseWwwAutolink: Boolean;
     function TryParseUrlAutolink: Boolean;
     function TryParseEmailAutolink: Boolean;
@@ -257,6 +268,14 @@ type
     function TryParse(const Context: IMarkdownInlineParserContext): Boolean;
   end;
 
+  TWikiLinkInlineParser = class(TInterfacedObject, IMarkdownInlineParser)
+  public
+    const
+      ParserName = 'wikilink';
+    function GetName: string;
+    function TryParse(const Context: IMarkdownInlineParserContext): Boolean;
+  end;
+
   TGfmInlineKind = (TaskListMarker, WwwAutolink, UrlAutolink, EmailAutolink);
 
   TGfmInlineParser = class(TInterfacedObject, IMarkdownInlineParser)
@@ -281,7 +300,8 @@ implementation
 uses
   System.Character,
   System.Math,
-  Markdown4D.Text.Unescape;
+  Markdown4D.Text.Unescape,
+  Markdown4D.Toc;
 
 constructor TInlineChainNode.Create(const Value: IMarkdownNode);
 begin
@@ -938,11 +958,7 @@ begin
   if IsImage then
     Exit;
 
-  for var Bracket in FBrackets do
-  begin
-    if not Bracket.IsImage then
-      Bracket.Active := False;
-  end;
+  DeactivateLinkBrackets;
 end;
 
 function TInlineParser.TryParseTaskListMarker: Boolean;
@@ -976,6 +992,103 @@ begin
   FIndex := TaskMarkerLength + 1;
 
   Result := True;
+end;
+
+function TInlineParser.TryParseWikiLink: Boolean;
+begin
+  var Match: TWikiLinkMatch;
+  Result := TWikiLinkSyntax.TryMatch(FContent, FIndex, Match);
+  if not Result then
+    Exit;
+
+  EmitWikiLink(Match);
+  FIndex := Match.SyntaxEnd;
+end;
+
+procedure TInlineParser.EmitWikiLink(const Match: TWikiLinkMatch);
+begin
+  FlushText;
+
+  const Target = TWikiLinkSyntax.TextOf(FContent, Match.Target);
+  const Heading = TWikiLinkSyntax.TextOf(FContent, Match.Heading);
+  const OwnText = TWikiLinkSyntax.TextOf(FContent, Match.Text);
+  const Destination = WikiLinkDestination(Target, Heading);
+
+  const Node = TMarkdownWikiLinkNode.Create(Destination, Target, Heading, OwnText);
+  ApplySegment(Node, Match.OpenerPos, Match.SyntaxEnd);
+  AddWikiLinkShownText(Node, Match);
+
+  AppendInline(Node);
+  DeactivateLinkBrackets;
+end;
+
+// Without text of its own the link shows where it leads: the target, the
+// heading, or both the way a breadcrumb reads. Each part is a node over its own
+// source, and the separator one over what stands between them, so a position
+// in what the reader sees maps onto the character it came from.
+procedure TInlineParser.AddWikiLinkShownText(const Node: TMarkdownAstNode; const Match: TWikiLinkMatch);
+begin
+  const HasOwnText = (not Match.Text.IsEmpty);
+  if HasOwnText then
+  begin
+    AddWikiLinkPart(Node, Match.Text);
+    Exit;
+  end;
+
+  const ShowsTarget = (not Match.Target.IsEmpty);
+  const ShowsHeading = (not Match.Heading.IsEmpty);
+  const IsBreadcrumb = (ShowsTarget and ShowsHeading);
+
+  if ShowsTarget then
+    AddWikiLinkPart(Node, Match.Target);
+
+  if IsBreadcrumb then
+    AddWikiLinkShownNode(Node, WikiLinkBreadcrumbSeparator, Match.Target.Finish, Match.Heading.Start);
+
+  if ShowsHeading then
+    AddWikiLinkPart(Node, Match.Heading);
+end;
+
+procedure TInlineParser.AddWikiLinkPart(const Node: TMarkdownAstNode; const Span: TWikiLinkSpan);
+begin
+  const Part = TWikiLinkSyntax.TextOf(FContent, Span);
+
+  AddWikiLinkShownNode(Node, Part, Span.Start, Span.Finish);
+end;
+
+procedure TInlineParser.AddWikiLinkShownNode(const Node: TMarkdownAstNode; const Literal: string;
+                                             const ContentStart, ContentEnd: Integer);
+begin
+  const ShownNode = TMarkdownTextNode.Create(TMarkdownNodeKind.Text, Literal);
+  ApplySegment(ShownNode, ContentStart, ContentEnd);
+
+  Node.AddChild(ShownNode);
+end;
+
+// A link cannot hold a link, so a bracket opened before one no longer becomes
+// a link around it.
+procedure TInlineParser.DeactivateLinkBrackets;
+begin
+  for var Bracket in FBrackets do
+  begin
+    if not Bracket.IsImage then
+      Bracket.Active := False;
+  end;
+end;
+
+// The target as a relative address and the heading as the anchor a table of
+// contents gives it, so a link to a heading of the document itself scrolls
+// there like any other #anchor link.
+class function TInlineParser.WikiLinkDestination(const Target, Heading: string): string;
+begin
+  Result := TMarkdownUnescape.NormalizeUri(Target);
+
+  const HasHeading = (Heading <> '');
+  if HasHeading then
+  begin
+    const Anchor = TMarkdownToc.AnchorFor(Heading);
+    Result := Format(WikiLinkDestinationFormat, [Result, Anchor]);
+  end;
 end;
 
 function TInlineParser.TryParseWwwAutolink: Boolean;
@@ -1981,6 +2094,18 @@ begin
   const Engine = (Context as TInlineParserContext).Engine;
 
   Result := Engine.TryParseMath;
+end;
+
+function TWikiLinkInlineParser.GetName: string;
+begin
+  Result := ParserName;
+end;
+
+function TWikiLinkInlineParser.TryParse(const Context: IMarkdownInlineParserContext): Boolean;
+begin
+  const Engine = (Context as TInlineParserContext).Engine;
+
+  Result := Engine.TryParseWikiLink;
 end;
 
 constructor TGfmInlineParser.Create(const Kind: TGfmInlineKind);

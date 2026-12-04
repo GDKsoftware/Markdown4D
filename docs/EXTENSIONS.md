@@ -20,6 +20,10 @@ This guide walks three worked examples, all built purely on the public API:
 - the shipped chart and mermaid extensions, the bundled references that
   follow the same shape at full scale.
 
+One more bundled extension is opt-in like the sample: wiki links, `[[target]]`
+and `[[target|text]]` (unit `Markdown4D.Extensions.WikiLinks`), described in
+[API.md](API.md#wiki-links).
+
 > Every registration point takes an integer
 > priority. Use the named constants on `TMarkdownPriorities` (unit
 > `Markdown4D.Extensions.Interfaces`) instead of bare numbers: `Highest`, `High`,
@@ -531,12 +535,22 @@ inside the block's markdown keeps the size of an image that has not arrived.
 ### Registration
 
 The single most common mistake: **the viewer does not run your parse-time
-pipeline.** `TMarkdownViewerModel` parses with a fixed
-`TMarkdown.Parse(..., Gfm)` and then, at layout time, runs every processor
+pipeline unless you hand it over.** `TMarkdownViewerModel` parses with the GFM
+pipeline of `TMarkdown` and then, at layout time, runs every processor
 registered with the static `TLayoutDocumentProcessorRegistry` before it lays the
 document out. An extension installed only into an `IMarkdownPipelineBuilder`
 (through `Use`) never runs in the viewer, so its tag is never cached, `Handles`
 returns `False`, and the banner never draws.
+
+A viewer does parse with a pipeline you built when you assign it to its
+`Pipeline` property, which is how syntax of your own reaches one viewer and not
+the others. The bundled wiki links go the same way: `SyntaxExtensions` on the
+viewer selects the GFM pipeline with `TWikiLinkExtension` on top (see
+[API.md](API.md#wiki-links)).
+
+```pascal
+Viewer.Pipeline := TMarkdownPipeline.Create.UseGfm.Use(TMarkExtension.Create).Build;
+```
 
 A native-rendering extension therefore registers in **two layout-time registries**,
 both from a single guarded `RegisterOverride`:

@@ -30,6 +30,7 @@ type
       end;
     class function IsTakenWhole(const Node: IMarkdownNode): Boolean; static;
     class function IsSegmentInside(const Source: string; const Segment: TMarkdownSegment): Boolean; static;
+    class function IsSpelledAsInSource(const Source: string; const Node: IMarkdownNode): Boolean; static;
     class function OffsetInLiteral(const Source: string; const Segment: TMarkdownSegment;
                                    const LiteralOffset: Integer): Integer; static;
     class function StepAt(const Source: string; const Index, Limit: Integer): TSourceStep; static;
@@ -47,6 +48,8 @@ type
 implementation
 
 uses
+  System.SysUtils,
+  System.Math,
   Markdown4D.Defines,
   Markdown4D.Text.Unescape;
 
@@ -74,6 +77,10 @@ begin
     else
       Offset := Segment.EndOffset;
   end
+  else if IsSpelledAsInSource(Source, Node) then
+  begin
+    Offset := Min(Segment.StartOffset + LiteralOffset, Segment.EndOffset);
+  end
   else
   begin
     Offset := OffsetInLiteral(Source, Segment, LiteralOffset);
@@ -97,6 +104,24 @@ begin
 
   Result := (Segment.StartOffset >= 1) and (Segment.EndOffset >= Segment.StartOffset) and
     (Segment.EndOffset <= PastEnd);
+end;
+
+// Text a parser kept as the source spells it, such as the part of a wiki link
+// a reader sees, runs in step with the source even where it holds what would
+// elsewhere be an escape or an entity. Decoding one always shortens the text,
+// so a literal equal to its source decoded nothing.
+class function TMarkdownSourceMapper.IsSpelledAsInSource(const Source: string; const Node: IMarkdownNode): Boolean;
+begin
+  var TextNode: IMarkdownText;
+  if not Supports(Node, IMarkdownText, TextNode) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  const Segment = Node.Segment;
+  const Spelled = Copy(Source, Segment.StartOffset, Segment.Length);
+  Result := (Spelled = TextNode.Literal);
 end;
 
 // Replays the source of the node until it has produced LiteralOffset
