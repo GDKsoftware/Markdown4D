@@ -153,6 +153,126 @@ IDE needs its own build and install:
 
 The two IDEs keep separate package lists, so install in each IDE you use.
 
+## C++Builder
+
+The runtime packages `Core`, `Vcl` and `Fmx` have **C/C++ Output file
+generation** set to *Generate all C++Builder files*
+(`DCC_CBuilderOutput=All`). Every build of them therefore also writes what a
+C++Builder project needs:
+
+- headers (`.hpp`), one per unit → `$(BDSCOMMONDIR)\hpp\<Platform>`
+- import libraries (`.bpi`) and static libraries (`.lib`, on Win64 `.a`) →
+  next to the `.dcp`s, in `$(BDSCOMMONDIR)\Dcp` for Win32 and in
+  `$(BDSCOMMONDIR)\Dcp\Win64` and `$(BDSCOMMONDIR)\Dcp\Win64x`
+
+The Delphi compiler writes these files itself, also on an installation without
+C++Builder, where they are simply not used.
+
+For Win64x both folders are on C++Builder's default include and library
+paths, so a C++ project finds the headers and libraries without path changes.
+
+To use the viewer from a C++ project:
+
+1. Build the three runtime packages for the platform of the C++ project, as
+   in [How to build](#how-to-build-command-line). For the Windows 64-bit
+   (Modern) toolchain that is `/p:Platform=Win64x`.
+2. Install the design packages as described above and put a `TMarkdownViewer`
+   from the component palette on the form. The IDE adds the include of
+   `Markdown4D.Vcl.Viewer.hpp` (or `Markdown4D.Fmx.Viewer.hpp`) and
+   `#pragma link "Markdown4D.Vcl.Viewer"` (or `"Markdown4D.Fmx.Viewer"`) to
+   the unit of the form. When you create the control in code, add those two
+   lines yourself.
+3. Build the project. The header of the control names the libraries to link,
+   so the project needs no library settings: the `.bpi` import libraries when
+   it links with runtime packages, the static `.lib` libraries otherwise. With
+   runtime packages the Markdown4D BPLs must be findable when the application
+   runs.
+
+In a C++ project the IDE lists a component only when the runtime package that
+holds it was built with C++ output for the platform of the IDE itself, which
+is Win32 for the 32-bit IDE. That is why the option is set for every platform
+and not for Win64x alone.
+
+`Examples\ViewerCppBuilderVCL` and `Examples\ViewerCppBuilderFMX` are minimal
+projects that do exactly this: a form with a `TMarkdownViewer` in its `.dfm` or
+`.fmx`, linked statically. `build.bat` builds both with the Win64x toolchain
+(`bcc64x`) when C++Builder is installed. Win32 and Win64 get the same files
+from the package build, but no C++ project in this repository is built for
+them.
+
+### Namespaces in the generated headers
+
+A unit `Markdown4D.Vcl.Viewer` becomes the C++ namespace
+`Markdown4d::Vcl::Viewer`, and a generated header normally ends by opening
+every level of it with `using namespace`. Two things go wrong with the unit
+names of this library, and the sources carry `$HPPEMIT` directives for both.
+A Delphi build ignores them.
+
+**Names that exist twice.** With `using namespace Markdown4d;` in effect, the
+names `Vcl` and `Fmx` mean two namespaces at once, and any VCL or FMX header
+included after a Markdown4D header stops on *reference to 'Vcl' is
+ambiguous*. Every unit therefore switches that directive off:
+
+```pascal
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D'}
+```
+
+The same is done one level down where a unit name ends in the name of an RTL
+namespace (`Markdown4D.Highlighter.Xml`, `Markdown4D.Image.Svg.Xml`), and for
+`Markdown4D.Layout.DisplayList`, whose `IDisplayItem` is also the name of a
+Windows shell interface. Each header still opens the namespace of its own
+unit, so `TMarkdownViewer`, `TMarkdownThemePreset` and the facade `TMarkdown`
+are used without qualification.
+
+**Lookups from inside.** Inside `Markdown4d::Vcl::Viewer` the name
+`Vcl::Controls` is looked up in `Markdown4d::Vcl` first, which hides the VCL's
+own `Vcl` namespace. Each unit under `Source\Vcl` and `Source\Fmx` that names
+a VCL or FMX type in its interface therefore emits a namespace alias:
+
+```pascal
+(*$HPPEMIT 'namespace Markdown4d { namespace Vcl { namespace Controls = ::Vcl::Controls; } }'*)
+```
+
+A new unit needs the first directive, and a unit that starts using a type
+from another VCL or FMX unit in its interface needs the matching alias. The
+C++Builder examples in `build.bat` fail when an alias is missing in a header
+the viewer pulls in.
+
+### Libraries named in the headers
+
+For a package without dots in its name the IDE adds the package libraries to a
+C++ project as soon as a component lands on a form. It cuts a package name at
+its first dot, so for `Markdown4D.Vcl` it looks for a package `Markdown4D`
+and adds nothing. The units of the four controls therefore emit the libraries
+into their own header:
+
+```pascal
+{$HPPEMIT '#ifdef USEPACKAGES'}
+{$HPPEMIT '  #pragma link "Markdown4D.Core.bpi"'}
+{$HPPEMIT '  #pragma link "Markdown4D.Vcl.bpi"'}
+{$HPPEMIT '#else'}
+{$HPPEMIT '  #pragma link "Markdown4D.Core.lib"'}
+{$HPPEMIT '  #pragma link "Markdown4D.Vcl.lib"'}
+{$HPPEMIT '#endif'}
+```
+
+The VCL controls name `vclimg` in the same way, which a new C++ project does
+not link statically. A unit that adds a control needs the same block.
+
+### Windows SDK headers
+
+C++Builder 13 compiles against the Microsoft Windows SDK headers. RAD Studio
+does not carry them itself: its installer patches an installed Windows SDK and
+copies the result to `$(BDS)\include\windows\sdk`. When that step did not run,
+every C++ build stops on `'windows.h' file not found`. To repair it:
+
+1. Install the Windows SDK 10.0.26100, in a build that
+   `$(BDS)\bin\windows\patchsdk\sdk.versions` lists.
+2. Open a command prompt **as administrator**, go to
+   `$(BDS)\bin\windows\patchsdk` and run `installsdk.exe -r -v 37` (37 for
+   Delphi 13). Without administrator rights the tool cannot write to the
+   installation folder and keeps retrying the copy.
+
 ## Published-property design decisions (Object Inspector / DFM streaming)
 
 - **Theme → `ThemePreset` enum.** The full `TMarkdownTheme` is a rich object

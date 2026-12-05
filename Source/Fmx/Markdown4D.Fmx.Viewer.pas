@@ -1,5 +1,28 @@
 unit Markdown4D.Fmx.Viewer;
 
+// C++Builder: "using namespace Markdown4d" would make Vcl:: and Fmx:: ambiguous after this header.
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D'}
+
+// C++Builder: inside Markdown4d::Fmx the generated header would look up Fmx::
+// in this namespace, so it gets an alias for each FMX namespace it names.
+(*$HPPEMIT 'namespace Markdown4d { namespace Fmx { namespace Controls = ::Fmx::Controls; } }'*)
+(*$HPPEMIT 'namespace Markdown4d { namespace Fmx { namespace Graphics = ::Fmx::Graphics; } }'*)
+(*$HPPEMIT 'namespace Markdown4d { namespace Fmx { namespace Menus = ::Fmx::Menus; } }'*)
+(*$HPPEMIT 'namespace Markdown4d { namespace Fmx { namespace Types = ::Fmx::Types; } }'*)
+
+// C++Builder: the IDE cuts a package name at its first dot and so never adds
+// these libraries to a C++ project. The generated header names them itself.
+{$HPPEMIT '#ifdef USEPACKAGES'}
+{$HPPEMIT '  #pragma link "Markdown4D.Core.bpi"'}
+{$HPPEMIT '  #pragma link "Markdown4D.Fmx.bpi"'}
+{$HPPEMIT '#elif defined(_WIN64) && (__clang_major__ < 15)'}
+{$HPPEMIT '  #pragma link "Markdown4D.Core.a"'}
+{$HPPEMIT '  #pragma link "Markdown4D.Fmx.a"'}
+{$HPPEMIT '#else'}
+{$HPPEMIT '  #pragma link "Markdown4D.Core.lib"'}
+{$HPPEMIT '  #pragma link "Markdown4D.Fmx.lib"'}
+{$HPPEMIT '#endif'}
+
 {$SCOPEDENUMS ON}
 
 interface

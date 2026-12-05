@@ -202,6 +202,32 @@ for %%K in (
     )
 )
 
+rem The C++Builder examples compile against the headers and libraries that the
+rem Win64x runtime packages above just wrote, so they prove those still work
+rem from C++. A Delphi-only installation skips them. It can have bcc64x.exe
+rem without the C++ headers, so the check looks for vcl.h as well.
+echo.
+echo === Building C++Builder examples ^(Release, Win64x^) ===
+if not exist "%STUDIO_BIN%64\bcc64x.exe" (
+    echo [build] bcc64x.exe not found: C++Builder is not installed, C++Builder examples skipped.
+    goto update_dashboard
+)
+if not exist "%STUDIO_BIN%\..\include\windows\vcl\vcl.h" (
+    echo [build] vcl.h not found: C++Builder is not installed, C++Builder examples skipped.
+    goto update_dashboard
+)
+for %%P in (
+    "%ROOT%Examples\ViewerCppBuilderVCL\ViewerCppBuilderVCL.cbproj"
+    "%ROOT%Examples\ViewerCppBuilderFMX\ViewerCppBuilderFMX.cbproj"
+) do (
+    msbuild "%%~P" /t:Build /p:Config=Release /p:Platform=Win64x /v:m
+    if errorlevel 1 (
+        echo.
+        echo === C++BUILDER EXAMPLE BUILD FAILED: %%~nxP ===
+        exit /b 1
+    )
+)
+
 :update_dashboard
 echo.
 echo === Updating conformance dashboard ===

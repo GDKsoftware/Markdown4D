@@ -1,5 +1,8 @@
 unit Markdown4D.Image.Glyphs;
 
+// C++Builder: "using namespace Markdown4d" would make Vcl:: and Fmx:: ambiguous after this header.
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D'}
+
 {$SCOPEDENUMS ON}
 
 // Where the outlines of a piece of text come from. Turning a font into

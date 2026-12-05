@@ -1,5 +1,11 @@
 unit Markdown4D.Image.Svg.Native;
 
+// C++Builder: "using namespace Markdown4d" would make Vcl:: and Fmx:: ambiguous after this header.
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D'}
+
+// Markdown4D.Image.Svg.Xml would otherwise put a second namespace Xml next to the one of the RTL in C++.
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D_IMAGE_SVG'}
+
 {$SCOPEDENUMS ON}
 
 // Draws an SVG with the parser, the flattener and the polygon rasterizer of

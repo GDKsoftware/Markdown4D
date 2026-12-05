@@ -1,5 +1,8 @@
 unit Markdown4D.Fmx.Glyphs;
 
+// C++Builder: "using namespace Markdown4d" would make Vcl:: and Fmx:: ambiguous after this header.
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D'}
+
 {$SCOPEDENUMS ON}
 
 // Reads glyph outlines through FMX itself, which speaks to whatever draws text

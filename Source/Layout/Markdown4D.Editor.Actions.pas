@@ -1,5 +1,8 @@
 unit Markdown4D.Editor.Actions;
 
+// C++Builder: "using namespace Markdown4d" would make Vcl:: and Fmx:: ambiguous after this header.
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D'}
+
 {$SCOPEDENUMS ON}
 
 // Editing behaviour that is about the text, not about the screen: block indent,

@@ -157,9 +157,20 @@ For the design-time components, build the packages in `packages\` and install
 the two design packages in the IDE. The full instructions are in
 [packages/INSTALL.md](packages/INSTALL.md).
 
+### C++Builder
+
+The components are written in Delphi and can be used from C++Builder. Building
+the runtime packages also writes the `.hpp` headers and the `.bpi` and static
+libraries a C++ project links against. Build the packages for the platform of
+your project and put the control on a form, or include
+`Markdown4D.Vcl.Viewer.hpp` or `Markdown4D.Fmx.Viewer.hpp` yourself; the
+header names the libraries to link. The steps, and what to do when a C++ build
+cannot find `windows.h`, are in
+[packages/INSTALL.md](packages/INSTALL.md#cbuilder).
+
 ## Examples
 
-The `Examples\` folder contains four runnable projects:
+The `Examples\` folder contains six runnable projects:
 
 | Project | Framework | Shows |
 |---------|-----------|-------|
@@ -167,6 +178,8 @@ The `Examples\` folder contains four runnable projects:
 | `StreamingMarkdownVCL` | VCL | Text streamed into a chat-style window: incremental render, async images, live charts, diagrams and formulas |
 | `Markdown4DStudioFMX` | FMX | Editor + live preview, with native charts, mermaid diagrams and formulas |
 | `StreamingMarkdownFMX` | FMX | The same streaming window on FireMonkey, with live charts, diagrams and formulas |
+| `ViewerCppBuilderVCL` | VCL, C++Builder | The viewer on a C++Builder form, built with the Windows 64-bit (Modern) toolchain |
+| `ViewerCppBuilderFMX` | FMX, C++Builder | The same form on FireMonkey |
 
 ## Architecture
 
@@ -233,7 +246,9 @@ build.bat
 ```
 
 It compiles and runs the DUnitX main and FMX test suites, builds every example
-and every package, and regenerates the conformance dashboard above.
+and every package, and regenerates the conformance dashboard above. The two
+C++Builder examples are built when C++Builder is installed and skipped
+otherwise.
 
 ## Documentation
 
