@@ -1,5 +1,8 @@
 unit Markdown4D.Viewer.ImageSettings;
 
+// C++Builder: "using namespace Markdown4d" would make Vcl:: and Fmx:: ambiguous after this header.
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D'}
+
 {$SCOPEDENUMS ON}
 
 // What a viewer may do with the image destinations a document names: whether a

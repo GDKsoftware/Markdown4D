@@ -11,6 +11,9 @@
 *.fmx     text eol=crlf
 *.dproj   text eol=crlf
 *.groupproj text eol=crlf
+*.cbproj  text eol=crlf
+*.cpp     text eol=crlf
+*.h       text eol=crlf
 *.rc      text eol=crlf
 *.bat     text eol=crlf
 *.ps1     text eol=crlf

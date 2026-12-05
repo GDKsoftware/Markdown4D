@@ -1,5 +1,8 @@
 unit Markdown4D.Layout.MeasureCache;
 
+// C++Builder: "using namespace Markdown4d" would make Vcl:: and Fmx:: ambiguous after this header.
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D'}
+
 {$SCOPEDENUMS ON}
 
 // Most measurements during a layout repeat the same words in the same fonts,

@@ -1,5 +1,11 @@
 unit Markdown4D;
 
+// C++Builder: "using namespace Markdown4d" would make Vcl:: and Fmx:: ambiguous after this header.
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D'}
+
+// The facade lives in the namespace Markdown4d itself, so it is named here instead.
+{$HPPEMIT END 'using Markdown4d::TMarkdown;'}
+
 {$SCOPEDENUMS ON}
 
 interface

@@ -1,5 +1,13 @@
 unit Markdown4D.Vcl.AutoScroll;
 
+// C++Builder: "using namespace Markdown4d" would make Vcl:: and Fmx:: ambiguous after this header.
+{$HPPEMIT '#define NO_USING_NAMESPACE_MARKDOWN4D'}
+
+// C++Builder: inside Markdown4d::Vcl the generated header would look up Vcl::
+// in this namespace, so it gets an alias for each VCL namespace it names.
+(*$HPPEMIT 'namespace Markdown4d { namespace Vcl { namespace Controls = ::Vcl::Controls; } }'*)
+(*$HPPEMIT 'namespace Markdown4d { namespace Vcl { namespace Extctrls = ::Vcl::Extctrls; } }'*)
+
 {$SCOPEDENUMS ON}
 
 interface
