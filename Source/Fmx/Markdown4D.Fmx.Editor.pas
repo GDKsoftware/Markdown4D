@@ -10,6 +10,19 @@ unit Markdown4D.Fmx.Editor;
 (*$HPPEMIT 'namespace Markdown4d { namespace Fmx { namespace Menus = ::Fmx::Menus; } }'*)
 (*$HPPEMIT 'namespace Markdown4d { namespace Fmx { namespace Types = ::Fmx::Types; } }'*)
 
+// C++Builder: the IDE cuts a package name at its first dot and so never adds
+// these libraries to a C++ project. The generated header names them itself.
+{$HPPEMIT '#ifdef USEPACKAGES'}
+{$HPPEMIT '  #pragma link "Markdown4D.Core.bpi"'}
+{$HPPEMIT '  #pragma link "Markdown4D.Fmx.bpi"'}
+{$HPPEMIT '#elif defined(_WIN64) && (__clang_major__ < 15)'}
+{$HPPEMIT '  #pragma link "Markdown4D.Core.a"'}
+{$HPPEMIT '  #pragma link "Markdown4D.Fmx.a"'}
+{$HPPEMIT '#else'}
+{$HPPEMIT '  #pragma link "Markdown4D.Core.lib"'}
+{$HPPEMIT '  #pragma link "Markdown4D.Fmx.lib"'}
+{$HPPEMIT '#endif'}
+
 {$SCOPEDENUMS ON}
 
 interface

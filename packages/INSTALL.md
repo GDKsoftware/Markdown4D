@@ -176,19 +176,22 @@ To use the viewer from a C++ project:
 1. Build the three runtime packages for the platform of the C++ project, as
    in [How to build](#how-to-build-command-line). For the Windows 64-bit
    (Modern) toolchain that is `/p:Platform=Win64x`.
-2. Include the header of the control, `Markdown4D.Vcl.Viewer.hpp` or
-   `Markdown4D.Fmx.Viewer.hpp`, and add `#pragma link "Markdown4D.Vcl.Viewer"`
-   (or `"Markdown4D.Fmx.Viewer"`) to the unit of the form.
-3. Link against the packages. Statically: add `Markdown4D.Core.lib` and
-   `Markdown4D.Vcl.lib` (or `Markdown4D.Fmx.lib`) to the package libraries of
-   the project. With runtime packages: `Markdown4D.Core.bpi` and
-   `Markdown4D.Vcl.bpi` (or `Markdown4D.Fmx.bpi`), and the runtime BPLs must be
-   findable when the application runs.
-4. For the component palette, install the design packages as described above.
-   In a C++ project the IDE lists a component only when the runtime package
-   that holds it was built with C++ output for the platform of the IDE itself,
-   which is Win32 for the 32-bit IDE. That is why the option is set for every
-   platform and not for Win64x alone.
+2. Install the design packages as described above and put a `TMarkdownViewer`
+   from the component palette on the form. The IDE adds the include of
+   `Markdown4D.Vcl.Viewer.hpp` (or `Markdown4D.Fmx.Viewer.hpp`) and
+   `#pragma link "Markdown4D.Vcl.Viewer"` (or `"Markdown4D.Fmx.Viewer"`) to
+   the unit of the form. When you create the control in code, add those two
+   lines yourself.
+3. Build the project. The header of the control names the libraries to link,
+   so the project needs no library settings: the `.bpi` import libraries when
+   it links with runtime packages, the static `.lib` libraries otherwise. With
+   runtime packages the Markdown4D BPLs must be findable when the application
+   runs.
+
+In a C++ project the IDE lists a component only when the runtime package that
+holds it was built with C++ output for the platform of the IDE itself, which
+is Win32 for the 32-bit IDE. That is why the option is set for every platform
+and not for Win64x alone.
 
 `Examples\ViewerCppBuilderVCL` and `Examples\ViewerCppBuilderFMX` are minimal
 projects that do exactly this: a form with a `TMarkdownViewer` in its `.dfm` or
@@ -234,6 +237,27 @@ A new unit needs the first directive, and a unit that starts using a type
 from another VCL or FMX unit in its interface needs the matching alias. The
 C++Builder examples in `build.bat` fail when an alias is missing in a header
 the viewer pulls in.
+
+### Libraries named in the headers
+
+For a package without dots in its name the IDE adds the package libraries to a
+C++ project as soon as a component lands on a form. It cuts a package name at
+its first dot, so for `Markdown4D.Vcl` it looks for a package `Markdown4D`
+and adds nothing. The units of the four controls therefore emit the libraries
+into their own header:
+
+```pascal
+{$HPPEMIT '#ifdef USEPACKAGES'}
+{$HPPEMIT '  #pragma link "Markdown4D.Core.bpi"'}
+{$HPPEMIT '  #pragma link "Markdown4D.Vcl.bpi"'}
+{$HPPEMIT '#else'}
+{$HPPEMIT '  #pragma link "Markdown4D.Core.lib"'}
+{$HPPEMIT '  #pragma link "Markdown4D.Vcl.lib"'}
+{$HPPEMIT '#endif'}
+```
+
+The VCL controls name `vclimg` in the same way, which a new C++ project does
+not link statically. A unit that adds a control needs the same block.
 
 ### Windows SDK headers
 

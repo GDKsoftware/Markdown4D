@@ -43,7 +43,7 @@
         <FinalOutputDir>.\$(Platform)\$(Config)</FinalOutputDir>
         <BCC_wpar>false</BCC_wpar>
         <BCC_ExtendedErrorInfo>true</BCC_ExtendedErrorInfo>
-        <AllPackageLibs>rtl.lib;vcl.lib;vclimg.lib;Markdown4D.Core.lib;Markdown4D.Vcl.lib</AllPackageLibs>
+        <AllPackageLibs>rtl.lib;vcl.lib</AllPackageLibs>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base_Win64x)'!=''">
         <VerInfo_Locale>1033</VerInfo_Locale>
