@@ -159,10 +159,11 @@ the two design packages in the IDE. The full instructions are in
 
 ### C++Builder
 
-The components are written in Delphi and can be used from C++Builder. Building
-the runtime packages also writes the `.hpp` headers and the `.bpi` and static
-libraries a C++ project links against. Build the packages for the platform of
-your project, include `Markdown4D.Vcl.Viewer.hpp` or
+The components are written in Delphi and can be used from C++Builder with the
+Windows 64-bit (Modern) toolchain. Building the runtime packages for Win64x
+also writes the `.hpp` headers and the `.bpi` and static libraries a C++
+project links against. Build the packages for Win64x, include
+`Markdown4D.Vcl.Viewer.hpp` or
 `Markdown4D.Fmx.Viewer.hpp`, and link against the Markdown4D package
 libraries. The steps, and what to do when a C++ build cannot find `windows.h`,
 are in [packages/INSTALL.md](packages/INSTALL.md#cbuilder).

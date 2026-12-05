@@ -155,27 +155,27 @@ The two IDEs keep separate package lists, so install in each IDE you use.
 
 ## C++Builder
 
-The runtime packages `Core`, `Vcl` and `Fmx` have **C/C++ Output file
-generation** set to *Generate all C++Builder files*
-(`DCC_CBuilderOutput=All`). Every build of them therefore also writes what a
-C++Builder project needs:
+C++Builder is supported with the Windows 64-bit (Modern) toolchain, platform
+Win64x. For that platform the runtime packages `Core`, `Vcl` and `Fmx` have
+**C/C++ Output file generation** set to *Generate all C++Builder files*
+(`DCC_CBuilderOutput=All`). A Win64x build of them therefore also writes what
+a C++Builder project needs:
 
-- headers (`.hpp`), one per unit → `$(BDSCOMMONDIR)\hpp\<Platform>`
-- import libraries (`.bpi`) and static libraries (`.lib`, on Win64 `.a`) →
-  next to the `.dcp`s, in `$(BDSCOMMONDIR)\Dcp` for Win32 and in
-  `$(BDSCOMMONDIR)\Dcp\Win64` and `$(BDSCOMMONDIR)\Dcp\Win64x`
+- headers (`.hpp`), one per unit → `$(BDSCOMMONDIR)\hpp\Win64x`
+- import libraries (`.bpi`) and static libraries (`.lib`) → next to the
+  `.dcp`s, in `$(BDSCOMMONDIR)\Dcp\Win64x`
 
 The Delphi compiler writes these files itself, also on an installation without
-C++Builder, where they are simply not used.
+C++Builder, where they are simply not used. Win32 and Win64 builds write no
+C++ files.
 
-For Win64x both folders are on C++Builder's default include and library
-paths, so a C++ project finds the headers and libraries without path changes.
+Both folders are on C++Builder's default include and library paths, so a C++
+project finds the headers and libraries without path changes.
 
 To use the viewer from a C++ project:
 
-1. Build the three runtime packages for the platform of the C++ project, as
-   in [How to build](#how-to-build-command-line). For the Windows 64-bit
-   (Modern) toolchain that is `/p:Platform=Win64x`.
+1. Build the three runtime packages for Win64x (`/p:Platform=Win64x`), as in
+   [How to build](#how-to-build-command-line).
 2. Include the header of the control, `Markdown4D.Vcl.Viewer.hpp` or
    `Markdown4D.Fmx.Viewer.hpp`, and add `#pragma link "Markdown4D.Vcl.Viewer"`
    (or `"Markdown4D.Fmx.Viewer"`) to the unit of the form.
@@ -190,9 +190,7 @@ To use the viewer from a C++ project:
 `Examples\ViewerCppBuilderVCL` and `Examples\ViewerCppBuilderFMX` are minimal
 projects that do exactly this: a form with a `TMarkdownViewer` in its `.dfm` or
 `.fmx`, linked statically. `build.bat` builds both with the Win64x toolchain
-(`bcc64x`) when C++Builder is installed. Win32 and Win64 get the same files
-from the package build, but no C++ project in this repository is built for
-them.
+(`bcc64x`) when C++Builder is installed.
 
 ### Namespaces in the generated headers
 
