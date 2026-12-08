@@ -39,6 +39,9 @@ type
   private
     const
       HeadingMarkdown = '# Heading';
+      WikiLinkMarkdown = '[[note]]';
+      PaintWidth = 200;
+      PaintHeight = 60;
       MouseText = 'Hello world'#10'second';
       WordPairText = 'foo bar';
       DeleteKeyChar = #127;
@@ -134,6 +137,12 @@ type
 
     [Test]
     procedure OffscreenPaint_RendersHighlightedSource;
+
+    [Test]
+    procedure SyntaxExtensions_Default_IsEmpty;
+
+    [Test]
+    procedure SyntaxExtensions_WikiLinks_PaintsTheLinkAsALink;
 
     [Test]
     procedure Click_PlacesCaretAtClickedTextPosition;
@@ -386,6 +395,7 @@ uses
 {$ENDIF}
   Markdown4D.Clipboard.Retry,
   FMX.Graphics,
+  Markdown4D.Defines,
   Markdown4D.Tests.Pipeline.Helpers;
 
 procedure TTestableFmxEditor.SimulateMouseDown(const X, Y: Single; const Shift: TShiftState);
@@ -569,6 +579,32 @@ begin
     Assert.IsTrue(Bitmap.Width > 0);
   finally
     Bitmap.Free;
+  end;
+end;
+
+procedure TMarkdownFmxEditorTests.SyntaxExtensions_Default_IsEmpty;
+begin
+  const Actual = FEditor.SyntaxExtensions;
+
+  Assert.IsTrue(Actual = [], 'The editor colours no syntax beyond GFM unless asked to');
+end;
+
+procedure TMarkdownFmxEditorTests.SyntaxExtensions_WikiLinks_PaintsTheLinkAsALink;
+begin
+  const PlainPaint = TBitmap.Create(PaintWidth, PaintHeight);
+  const LinkPaint = TBitmap.Create(PaintWidth, PaintHeight);
+  try
+    FEditor.Text := WikiLinkMarkdown;
+    FEditor.PaintTo(PlainPaint);
+
+    FEditor.SyntaxExtensions := [TMarkdownSyntaxExtension.WikiLinks];
+    FEditor.PaintTo(LinkPaint);
+
+    const IsSamePaint = PlainPaint.EqualsBitmap(LinkPaint);
+    Assert.IsFalse(IsSamePaint, 'With WikiLinks the brackets and the target take the colours of a link');
+  finally
+    LinkPaint.Free;
+    PlainPaint.Free;
   end;
 end;
 

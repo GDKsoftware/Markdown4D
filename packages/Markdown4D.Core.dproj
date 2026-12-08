@@ -104,6 +104,7 @@
         <DCCReference Include="..\Source\Core\Markdown4D.Consts.pas"/>
         <DCCReference Include="..\Source\Core\Markdown4D.Extensions.Alerts.pas"/>
         <DCCReference Include="..\Source\Core\Markdown4D.Extensions.Toc.pas"/>
+        <DCCReference Include="..\Source\Core\Markdown4D.Extensions.WikiLinks.pas"/>
         <DCCReference Include="..\Source\Core\Markdown4D.Extensions.Interfaces.pas"/>
         <DCCReference Include="..\Source\Core\Markdown4D.Extensions.Sample.pas"/>
         <DCCReference Include="..\Source\Core\Markdown4D.Highlighter.Interfaces.pas"/>
@@ -123,6 +124,7 @@
         <DCCReference Include="..\Source\Core\Markdown4D.Parser.LineReader.pas"/>
         <DCCReference Include="..\Source\Core\Markdown4D.Parser.LineScanner.pas"/>
         <DCCReference Include="..\Source\Core\Markdown4D.Parser.LinkSyntax.pas"/>
+        <DCCReference Include="..\Source\Core\Markdown4D.Parser.WikiLinkSyntax.pas"/>
         <DCCReference Include="..\Source\Core\Markdown4D.Parser.References.pas"/>
         <DCCReference Include="..\Source\Core\Markdown4D.Parser.SourceMap.pas"/>
         <DCCReference Include="..\Source\Core\Markdown4D.Parser.StagingBlock.pas"/>

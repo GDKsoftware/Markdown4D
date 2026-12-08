@@ -49,6 +49,7 @@ uses
   Markdown4D.Editor.Actions,
   Markdown4D.Editor.ContextMenu,
   Markdown4D.Editor.Highlights,
+  Markdown4D.Defines,
   Markdown4D.Editor.Highlighter,
   Markdown4D.Viewer.Lifetime,
   Markdown4D.Viewer.Clicks,
@@ -148,6 +149,8 @@ type
     procedure UpdateAutoScroll(const X, Y: Integer);
     procedure SchedulePreviewUpdate;
     procedure SetPreview(const Value: TMarkdownViewer);
+    function GetSyntaxExtensions: TMarkdownSyntaxExtensions;
+    procedure SetSyntaxExtensions(const Value: TMarkdownSyntaxExtensions);
     procedure UnhookPreviewScroll;
     procedure HandleInternalPreviewScroll(Sender: TObject);
     procedure SyncPreviewToEditor;
@@ -346,6 +349,10 @@ type
     // SyncScroll is on, two-way scroll synchronisation between the panes.
     property Preview: TMarkdownViewer read FPreview write SetPreview;
     property SyncScroll: Boolean read FSyncScroll write FSyncScroll default True;
+    // Syntax on top of GitHub Flavored Markdown that the editor colours, each
+    // off unless named here. Set it to what the viewer beside it reads.
+    property SyntaxExtensions: TMarkdownSyntaxExtensions read GetSyntaxExtensions write SetSyntaxExtensions
+      default [];
     // A middle click scrolls the text by the distance of the pointer from
     // where it was pressed, until the next click, key or wheel turn.
     property AutoScroll: Boolean read GetAutoScroll write SetAutoScroll default True;
@@ -614,6 +621,20 @@ end;
 function TMarkdownEditor.CanPaste: Boolean;
 begin
   Result := TMarkdownVclClipboard.HasText;
+end;
+
+function TMarkdownEditor.GetSyntaxExtensions: TMarkdownSyntaxExtensions;
+begin
+  Result := FHighlighter.SyntaxExtensions;
+end;
+
+procedure TMarkdownEditor.SetSyntaxExtensions(const Value: TMarkdownSyntaxExtensions);
+begin
+  if Value = FHighlighter.SyntaxExtensions then
+    Exit;
+
+  FHighlighter.SyntaxExtensions := Value;
+  Invalidate;
 end;
 
 procedure TMarkdownEditor.SetPreview(const Value: TMarkdownViewer);

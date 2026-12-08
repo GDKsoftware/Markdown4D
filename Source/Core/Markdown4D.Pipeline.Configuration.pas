@@ -88,6 +88,9 @@ type
                        const DocumentProcessors: TList<TMarkdownDocumentProcessorRegistration>;
                        const RendererOptions: TMarkdownRendererOptions);
     destructor Destroy; override;
+    // For a block parser whose reading of a line depends on an inline parser,
+    // as the end of a table cell depends on wiki links.
+    function HasInlineParser(const Name: string): Boolean;
     property BlockParsers: TList<TMarkdownBlockParserRegistration> read FBlockParsers;
     property InlineParsers: TList<TMarkdownInlineParserRegistration> read FInlineParsers;
     property DelimiterProcessors: TDictionary<Char, IMarkdownDelimiterProcessor> read FDelimiterProcessors;
@@ -172,6 +175,21 @@ begin
   FBlockParsers.Free;
 
   inherited Destroy;
+end;
+
+function TMarkdownPipelineConfiguration.HasInlineParser(const Name: string): Boolean;
+begin
+  Result := False;
+
+  for var Registration in FInlineParsers do
+  begin
+    const IsNamed = (Registration.Parser.Name = Name);
+    if IsNamed then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
 end;
 
 procedure TMarkdownPipelineConfiguration.CopyBlockParsers(const Registrations: TList<TMarkdownBlockParserRegistration>);
