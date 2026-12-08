@@ -150,6 +150,18 @@ type
     function GetText: string;
   end;
 
+  TMarkdownFrontMatterNode = class(TMarkdownCodeBlockNode, IMarkdownFrontMatter)
+  private
+    const
+      YamlInfoString = 'yaml';
+    var
+      FClosingFence: string;
+
+  public
+    constructor Create(const Literal, ClosingFence: string);
+    function GetClosingFence: string;
+  end;
+
 implementation
 
 uses
@@ -489,6 +501,18 @@ end;
 function TMarkdownWikiLinkNode.GetText: string;
 begin
   Result := FText;
+end;
+
+constructor TMarkdownFrontMatterNode.Create(const Literal, ClosingFence: string);
+begin
+  inherited Create(Literal, YamlInfoString, True);
+
+  FClosingFence := ClosingFence;
+end;
+
+function TMarkdownFrontMatterNode.GetClosingFence: string;
+begin
+  Result := FClosingFence;
 end;
 
 end.

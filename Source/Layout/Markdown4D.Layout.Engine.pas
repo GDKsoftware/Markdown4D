@@ -75,6 +75,8 @@ uses
   Markdown4D.Layout.Disclosure,
   Markdown4D.Layout.NestedScope,
   Markdown4D.Layout.AlertIcons,
+  Markdown4D.Layout.FrontMatter,
+  Markdown4D.FrontMatter,
   Markdown4D.Layout.ExtensionCanvas,
   Markdown4D.Layout.InlineHtml,
   Markdown4D.Layout.Primitives,
@@ -454,6 +456,8 @@ type
     procedure LayoutInlineBlock(const Container: IMarkdownNode; const X: Single; const BaseFont: TMarkdownFontStyle;
       const TextColor: TLayoutColor);
     procedure EmitCodeBlock(const Command: TLayoutCommand);
+    function TryLayoutFrontMatter(const Command: TLayoutCommand): Boolean;
+    class function IsEmptyFrontMatter(const Node: IMarkdownNode): Boolean; static;
     procedure EmitCodeLines(const Command: TLayoutCommand; const Code: IMarkdownCodeBlock; const Lines: TArray<string>;
       const LineHeight, Padding: Single);
     function JoinCodeLine(const LineItemIndex, LineIndex: Integer; const PendingJoin: TDisplayTextJoin): TDisplayTextJoin;
@@ -809,6 +813,12 @@ end;
 
 function TLayoutWorker.SpacingBelowOf(const Node: IMarkdownNode): Single;
 begin
+  if IsEmptyFrontMatter(Node) then
+  begin
+    Result := 0;
+    Exit;
+  end;
+
   case Node.Kind of
     TMarkdownNodeKind.Heading       : Result := Theme.HeadingSpacingBelow[(Node as IMarkdownHeading).Level];
     TMarkdownNodeKind.ThematicBreak : Result := Theme.ThematicBreakSpacing;
@@ -980,7 +990,10 @@ begin
       LayoutInlineBlock(Command.Node, Command.X, Theme.HeadingFonts[(Command.Node as IMarkdownHeading).Level],
         Command.Color);
     TMarkdownNodeKind.CodeBlock:
-      EmitCodeBlock(Command);
+      begin
+        if not TryLayoutFrontMatter(Command) then
+          EmitCodeBlock(Command);
+      end;
     TMarkdownNodeKind.HtmlBlock:
       EmitHtmlBlock(Command);
     TMarkdownNodeKind.ThematicBreak:
@@ -1373,6 +1386,31 @@ begin
   EmitCodeLines(Command, Code, Lines, LineHeight, Padding);
 
   FCurrentY := FCurrentY + Height;
+end;
+
+// Front matter the property reader takes shows as properties; any other
+// front matter falls back to a code block, which shows its text as it is.
+function TLayoutWorker.TryLayoutFrontMatter(const Command: TLayoutCommand): Boolean;
+begin
+  var Properties: TArray<TMarkdownFrontMatterProperty>;
+  Result := TFrontMatterLayout.TryReadShownProperties(Command.Node, Properties);
+  if not Result then
+    Exit;
+
+  const FrontMatter = TFrontMatterLayout.Create(Theme, Measurer, FItems);
+  try
+    const Height = FrontMatter.Layout(Command.Node, Properties, Command.X, FCurrentY, ContentRight - Command.X);
+    FCurrentY := FCurrentY + Height;
+  finally
+    FrontMatter.Free;
+  end;
+end;
+
+// Front matter that holds no property takes no room, not even the gap below it.
+class function TLayoutWorker.IsEmptyFrontMatter(const Node: IMarkdownNode): Boolean;
+begin
+  var Properties: TArray<TMarkdownFrontMatterProperty>;
+  Result := (TFrontMatterLayout.TryReadShownProperties(Node, Properties) and (Length(Properties) = 0));
 end;
 
 procedure TLayoutWorker.EmitCodeLines(const Command: TLayoutCommand; const Code: IMarkdownCodeBlock;

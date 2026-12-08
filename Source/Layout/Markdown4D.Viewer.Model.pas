@@ -455,6 +455,8 @@ uses
   Markdown4D.Math.MathML,
   Markdown4D.Math.UnicodeMath,
   Markdown4D.Toc,
+  Markdown4D.FrontMatter,
+  Markdown4D.Layout.FrontMatter,
   Markdown4D.Layout.Zoom;
 
 class function TMarkdownFoundRange.Create(const ItemIndex, StartCharacter,
@@ -1031,10 +1033,21 @@ begin
 
   Piece.JoinRun := Piece.Run;
 
+  // The glyphs of a formula carry its text, so its source run is taken only
+  // where the selection starts at it. Any other source run, such as the value
+  // behind a checkbox, stands for what is painted in its place and is taken
+  // whole.
   const IsSource = (Piece.Run.Role = TDisplayTextRunRole.Source);
   if IsSource then
   begin
-    Result := ((Index = Range.StartPosition.ItemIndex) and (Piece.CharFrom = 0));
+    const StandsForGlyphs = Supports(Piece.Run.Node, IMarkdownMath);
+    const IsStartOfSelection = ((Index = Range.StartPosition.ItemIndex) and (Piece.CharFrom = 0));
+    Result := (IsStartOfSelection or not StandsForGlyphs);
+    if StandsForGlyphs then
+      Exit;
+
+    Piece.CharFrom := 0;
+    Piece.CharTo := Length(Piece.Run.Text);
     Exit;
   end;
 
@@ -2521,6 +2534,11 @@ begin
 
     var Code: IMarkdownCodeBlock;
     if (Item.Node = nil) or not Supports(Item.Node, IMarkdownCodeBlock, Code) then
+      Continue;
+
+    // Front matter shown as properties holds chips, not code to copy.
+    var Properties: TArray<TMarkdownFrontMatterProperty>;
+    if TFrontMatterLayout.TryReadShownProperties(Item.Node, Properties) then
       Continue;
 
     // Skip code blocks that a layout override (chart, mermaid, ...) renders as

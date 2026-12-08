@@ -80,6 +80,7 @@ type
     procedure EnterHeading(const Task: TWriteTask);
     procedure WriteThematicBreak(const Task: TWriteTask);
     procedure WriteCodeBlock(const Task: TWriteTask);
+    procedure WriteFrontMatter(const FrontMatter: IMarkdownFrontMatter);
     procedure EnterBlockQuote(const Task: TWriteTask);
     procedure EnterList(const Task: TWriteTask);
     function ComputeListMarkerChar(const Task: TWriteTask; const List: IMarkdownList): Char;
@@ -149,6 +150,7 @@ uses
   Markdown4D.Extensions.Alerts,
   Markdown4D.Text.Unescape,
   Markdown4D.Parser.Inlines,
+  Markdown4D.Parser.FrontMatterSyntax,
   Markdown4D.Writer.Emphasis;
 
 class function TMarkdownWriter.WriteDocument(const Document: IMarkdownDocument): string;
@@ -329,6 +331,13 @@ procedure TMarkdownWriter.WriteCodeBlock(const Task: TWriteTask);
 begin
   BeginBlock(Task);
 
+  var FrontMatter: IMarkdownFrontMatter;
+  if Supports(Task.Node, IMarkdownFrontMatter, FrontMatter) then
+  begin
+    WriteFrontMatter(FrontMatter);
+    Exit;
+  end;
+
   const Code = Task.Node as IMarkdownCodeBlock;
   var FenceChar := Backtick;
   if Code.InfoString.Contains(Backtick) then
@@ -347,6 +356,23 @@ begin
   end;
 
   WriteRaw(Fence);
+  EnsureLineBreak;
+end;
+
+// The lines go out as they came in, between the fences they came with, so the
+// application that wrote the YAML reads it back unchanged.
+procedure TMarkdownWriter.WriteFrontMatter(const FrontMatter: IMarkdownFrontMatter);
+begin
+  WriteRaw(TFrontMatterSyntax.Fence);
+  WriteLineBreak;
+
+  for var Line in SplitCodeLines(FrontMatter.Literal) do
+  begin
+    WriteRaw(Line);
+    WriteLineBreak;
+  end;
+
+  WriteRaw(FrontMatter.ClosingFence);
   EnsureLineBreak;
 end;
 

@@ -26,6 +26,10 @@ type
     RestrictUrlSchemes: Boolean;
     AllowedUrlSchemes: TArray<string>;
     NoOpenerLinks: Boolean;
+    // Front matter writes nothing unless this is set; then its properties go
+    // out as a table, and YAML the property reader does not take as a code
+    // block.
+    FrontMatterAsTable: Boolean;
     class function SafeDefaults: TMarkdownRendererOptions; static;
     // What the CommonMark and GFM specifications describe: raw HTML and every
     // destination pass through untouched. Only appropriate for trusted input;
@@ -91,6 +95,9 @@ type
     // For a block parser whose reading of a line depends on an inline parser,
     // as the end of a table cell depends on wiki links.
     function HasInlineParser(const Name: string): Boolean;
+    // For a parser that reads a document in parts and must know whether a
+    // block parser looks past the line it starts on, as front matter does.
+    function HasBlockParser(const Name: string): Boolean;
     property BlockParsers: TList<TMarkdownBlockParserRegistration> read FBlockParsers;
     property InlineParsers: TList<TMarkdownInlineParserRegistration> read FInlineParsers;
     property DelimiterProcessors: TDictionary<Char, IMarkdownDelimiterProcessor> read FDelimiterProcessors;
@@ -182,6 +189,21 @@ begin
   Result := False;
 
   for var Registration in FInlineParsers do
+  begin
+    const IsNamed = (Registration.Parser.Name = Name);
+    if IsNamed then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+function TMarkdownPipelineConfiguration.HasBlockParser(const Name: string): Boolean;
+begin
+  Result := False;
+
+  for var Registration in FBlockParsers do
   begin
     const IsNamed = (Registration.Parser.Name = Name);
     if IsNamed then

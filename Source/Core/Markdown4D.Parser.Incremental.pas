@@ -27,6 +27,7 @@ uses
   Markdown4D.Ast.Interfaces,
   Markdown4D.Pipeline.Configuration,
   Markdown4D.Parser.Blocks,
+  Markdown4D.Parser.FrontMatterSyntax,
   Markdown4D.Parser.References,
   Markdown4D.Renderer.Html;
 
@@ -74,19 +75,21 @@ type
       FRenderedGeneration: Integer;
       FCachedHtml: string;
       FFrozenVersion: Integer;
+      FReadsFrontMatter: Boolean;
     procedure FreezeCompletedBlocks;
     function CompletedLength: Integer;
     function TryFindFreezeBoundary(const CompleteText: string; out Boundary: Integer; out ChildOffsets: TArray<Integer>): Boolean;
     procedure FreezeUpTo(const Boundary: Integer; const ChildOffsets: TArray<Integer>);
     function InsertFrozenSegments(const InsertIndex: Integer; const Source: string; const ChildOffsets: TArray<Integer>): Integer;
-    function CreateFrozenSegment(const Source: string): TFrozenSegment;
+    function CreateFrozenSegment(const Source: string; const StartsDocument: Boolean): TFrozenSegment;
     function TotalSourceLength: Integer;
     procedure ValidateRange(const StartIndex, Count, TotalLength: Integer);
     procedure ApplyEdit(const StartIndex, Count: Integer; const Replacement: string);
     function SegmentStarts: TArray<Integer>;
     function SourcesBetween(const FirstIndex, LimitIndex: Integer): string;
     procedure SpliceBeforeRetained(const WindowFirst, RetainedIndex: Integer; const EditedWindow: string);
-    function TryVerifyCleanBreak(const WindowText, RetainedSource: string; out ChildOffsets: TArray<Integer>): Boolean;
+    function TryVerifyCleanBreak(const WindowText, RetainedSource: string; const StartsDocument: Boolean;
+                                 out ChildOffsets: TArray<Integer>): Boolean;
     procedure MergeIntoTail(const WindowFirst: Integer; const MergedText: string);
     procedure RebuildFrozenReferences(const SegmentLimit: Integer);
     procedure ReconcileDefinitions(const PreviousDefinitions: TLinkReferenceMap);
@@ -95,7 +98,10 @@ type
     function SegmentHtml(const Segment: TFrozenSegment; const AvailableReferences: TLinkReferenceMap): string;
     procedure PromoteSegment(const Segment: TFrozenSegment);
     class function AnyLabelAvailable(const Labels: TArray<string>; const References: TLinkReferenceMap): Boolean;
-    function ParseWithReferences(const Source: string; const References: TLinkReferenceMap): IMarkdownDocument;
+    function ParseWithReferences(const Source: string; const References: TLinkReferenceMap;
+                                 const StartsDocument: Boolean): IMarkdownDocument;
+    function IsFirstSegment(const Segment: TFrozenSegment): Boolean;
+    function MayStillBecomeFrontMatter(const CompleteText: string): Boolean;
     function RenderHtml(const Document: IMarkdownDocument): string;
 
   public
@@ -156,6 +162,7 @@ begin
   FSegments := TObjectList<TFrozenSegment>.Create(True);
   FRenderedGeneration := NoRenderedGeneration;
   FFrozenVersion := InitialFrozenVersion;
+  FReadsFrontMatter := Configuration.HasBlockParser(TFrontMatterBlockStarter.FrontMatterParserName);
 end;
 
 destructor TStreamingIncrementalParser.Destroy;
@@ -222,11 +229,18 @@ begin
   Boundary := 0;
   ChildOffsets := nil;
 
+  if MayStillBecomeFrontMatter(CompleteText) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
   const Working = TLinkReferenceMap.Create;
   try
     FFrozenReferences.CopyTo(Working);
 
-    const Document = ParseWithReferences(CompleteText, Working);
+    const StartsDocument = (FSegments.Count = 0);
+    const Document = ParseWithReferences(CompleteText, Working, StartsDocument);
     const HasFreezableBlocks = (Document.ChildCount >= MinimumFreezableBlockCount);
     if not HasFreezableBlocks then
     begin
@@ -273,16 +287,24 @@ begin
     if not CompletesGroup then
       Continue;
 
-    FSegments.Insert(InsertIndex + Result, CreateFrozenSegment(Copy(Source, GroupStart, Offset - GroupStart)));
+    const GroupIndex = InsertIndex + Result;
+    const GroupStartsDocument = (GroupIndex = 0);
+    const Group = CreateFrozenSegment(Copy(Source, GroupStart, Offset - GroupStart), GroupStartsDocument);
+    FSegments.Insert(GroupIndex, Group);
     Inc(Result);
     GroupStart := Offset;
   end;
 
-  FSegments.Insert(InsertIndex + Result, CreateFrozenSegment(Copy(Source, GroupStart, Length(Source) - GroupStart + 1)));
+  const LastGroupIndex = InsertIndex + Result;
+  const LastGroupStartsDocument = (LastGroupIndex = 0);
+  const LastGroup = CreateFrozenSegment(Copy(Source, GroupStart, Length(Source) - GroupStart + 1),
+                                        LastGroupStartsDocument);
+  FSegments.Insert(LastGroupIndex, LastGroup);
   Inc(Result);
 end;
 
-function TStreamingIncrementalParser.CreateFrozenSegment(const Source: string): TFrozenSegment;
+function TStreamingIncrementalParser.CreateFrozenSegment(const Source: string;
+                                                         const StartsDocument: Boolean): TFrozenSegment;
 begin
   const Definitions = TLinkReferenceMap.Create;
   try
@@ -291,7 +313,7 @@ begin
 
     var BaseHtml: string;
     try
-      const Document = ParseWithReferences(Source, FFrozenReferences);
+      const Document = ParseWithReferences(Source, FFrozenReferences, StartsDocument);
       BaseHtml := RenderHtml(Document);
     finally
       FFrozenReferences.SetCaptureTarget(nil);
@@ -422,6 +444,9 @@ begin
   end;
 end;
 
+// A retained segment was read as a later part of the document. When the edit
+// leaves nothing before it, it becomes the start, which can hold front
+// matter, so it joins the window and is read again.
 procedure TStreamingIncrementalParser.SpliceBeforeRetained(const WindowFirst, RetainedIndex: Integer; const EditedWindow: string);
 begin
   var CurrentWindow := EditedWindow;
@@ -429,10 +454,14 @@ begin
   var Attempts := 0;
   var ChildOffsets: TArray<Integer>;
   var Verified := False;
+  const WindowStartsDocument = (WindowFirst = 0);
 
   while (not Verified) and (CurrentRetained < FSegments.Count) and (Attempts < BoundarySearchAttemptLimit) do
   begin
-    Verified := TryVerifyCleanBreak(CurrentWindow, FSegments[CurrentRetained].Source, ChildOffsets);
+    const RetainedBecomesStart = (WindowStartsDocument and (CurrentWindow = ''));
+    Verified := ((not RetainedBecomesStart) and
+                 TryVerifyCleanBreak(CurrentWindow, FSegments[CurrentRetained].Source, WindowStartsDocument,
+                                     ChildOffsets));
 
     if not Verified then
     begin
@@ -458,13 +487,15 @@ begin
   end;
 end;
 
-function TStreamingIncrementalParser.TryVerifyCleanBreak(const WindowText, RetainedSource: string; out ChildOffsets: TArray<Integer>): Boolean;
+function TStreamingIncrementalParser.TryVerifyCleanBreak(const WindowText, RetainedSource: string;
+                                                         const StartsDocument: Boolean;
+                                                         out ChildOffsets: TArray<Integer>): Boolean;
 begin
   ChildOffsets := nil;
 
   const Scratch = TLinkReferenceMap.Create;
   try
-    const Document = ParseWithReferences(WindowText + RetainedSource, Scratch);
+    const Document = ParseWithReferences(WindowText + RetainedSource, Scratch, StartsDocument);
     const BoundaryOffset = Length(WindowText) + 1;
 
     for var Index := 0 to Document.ChildCount - 1 do
@@ -571,7 +602,8 @@ begin
     const Output = TStringBuilder.Create;
     try
       FFrozenReferences.CopyTo(Working);
-      const TailDocument = ParseWithReferences(FTail, Working);
+      const TailStartsDocument = (FSegments.Count = 0);
+      const TailDocument = ParseWithReferences(FTail, Working, TailStartsDocument);
       const TailHtml = RenderHtml(TailDocument);
 
       for var Segment in FSegments do
@@ -615,7 +647,7 @@ begin
     Exit;
   end;
 
-  const Document = ParseWithReferences(Segment.Source, AvailableReferences);
+  const Document = ParseWithReferences(Segment.Source, AvailableReferences, IsFirstSegment(Segment));
   Result := RenderHtml(Document);
 end;
 
@@ -623,7 +655,7 @@ procedure TStreamingIncrementalParser.PromoteSegment(const Segment: TFrozenSegme
 begin
   FFrozenReferences.ClearMissedLabels;
 
-  const Document = ParseWithReferences(Segment.Source, FFrozenReferences);
+  const Document = ParseWithReferences(Segment.Source, FFrozenReferences, IsFirstSegment(Segment));
   Segment.Promote(RenderHtml(Document), FFrozenReferences.MissedLabels, FFrozenVersion);
 end;
 
@@ -642,15 +674,32 @@ begin
   Result := False;
 end;
 
-function TStreamingIncrementalParser.ParseWithReferences(const Source: string;
-                                                         const References: TLinkReferenceMap): IMarkdownDocument;
+// Only the part a document starts with can hold front matter; a later part
+// that starts with the same lines reads them as a thematic break and the rest.
+function TStreamingIncrementalParser.ParseWithReferences(const Source: string; const References: TLinkReferenceMap;
+                                                         const StartsDocument: Boolean): IMarkdownDocument;
 begin
   const Parser = TBlockParser.Create(FConfiguration);
   try
+    Parser.StartsDocument := StartsDocument;
     Result := Parser.Parse(Source, References);
   finally
     Parser.Free;
   end;
+end;
+
+function TStreamingIncrementalParser.IsFirstSegment(const Segment: TFrozenSegment): Boolean;
+begin
+  Result := ((FSegments.Count > 0) and (FSegments[0] = Segment));
+end;
+
+// The opening line of front matter reads as a thematic break until a closing
+// line arrives, and freezing it then would keep it one. Until that line
+// comes, the start of the document stays in the tail.
+function TStreamingIncrementalParser.MayStillBecomeFrontMatter(const CompleteText: string): Boolean;
+begin
+  const IsDocumentStart = (FSegments.Count = 0);
+  Result := (FReadsFrontMatter and IsDocumentStart and TFrontMatterSyntax.OpensUnclosedBlock(CompleteText));
 end;
 
 function TStreamingIncrementalParser.RenderHtml(const Document: IMarkdownDocument): string;

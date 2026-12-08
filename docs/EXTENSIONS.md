@@ -20,9 +20,14 @@ This guide walks three worked examples, all built purely on the public API:
 - the shipped chart and mermaid extensions, the bundled references that
   follow the same shape at full scale.
 
-One more bundled extension is opt-in like the sample: wiki links, `[[target]]`
+Two more bundled extensions are opt-in like the sample: wiki links, `[[target]]`
 and `[[target|text]]` (unit `Markdown4D.Extensions.WikiLinks`), described in
-[API.md](API.md#wiki-links).
+[API.md](API.md#wiki-links), and YAML front matter at the top of a document
+(unit `Markdown4D.Extensions.FrontMatter`), described in
+[API.md](API.md#front-matter). Front matter is a block parser that triggers on
+`-` with `TMarkdownPriorities.FrontMatterStart`, above the thematic break,
+the setext heading and the list item that would otherwise claim its first
+line.
 
 > Every registration point takes an integer
 > priority. Use the named constants on `TMarkdownPriorities` (unit
@@ -544,9 +549,10 @@ returns `False`, and the banner never draws.
 
 A viewer does parse with a pipeline you built when you assign it to its
 `Pipeline` property, which is how syntax of your own reaches one viewer and not
-the others. The bundled wiki links go the same way: `SyntaxExtensions` on the
-viewer selects the GFM pipeline with `TWikiLinkExtension` on top (see
-[API.md](API.md#wiki-links)).
+the others. The bundled wiki links and front matter go the same way:
+`SyntaxExtensions` on the viewer selects the GFM pipeline with
+`TWikiLinkExtension` or `TFrontMatterExtension` on top (see
+[API.md](API.md#wiki-links) and [API.md](API.md#front-matter)).
 
 ```pascal
 Viewer.Pipeline := TMarkdownPipeline.Create.UseGfm.Use(TMarkExtension.Create).Build;

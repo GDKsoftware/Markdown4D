@@ -14,7 +14,8 @@ uses
   System.RegularExpressions,
   Markdown4D.Extensions.Interfaces,
   Markdown4D.Pipeline.Configuration,
-  Markdown4D.Ast.Interfaces;
+  Markdown4D.Ast.Interfaces,
+  Markdown4D.FrontMatter;
 
 type
   TMarkdownHtmlRenderer = class
@@ -54,10 +55,15 @@ type
       TableHeadCloseTag = '</thead>';
       TableBodyOpenTag = '<tbody>';
       TableBodyCloseTag = '</tbody>';
+      TableCloseTag = '</table>';
       TableCellOpenFormat = '<%s';
       TableCellCloseFormat = '</%s>';
       TableAlignAttributeFormat = ' align="%s"';
       TableHeaderCellTag = 'th';
+      FrontMatterTableOpenTag = '<table class="front-matter">';
+      FrontMatterRowFormat = '<tr>' + LineFeed + '<th>%s</th>' + LineFeed + '<td>%s</td>' + LineFeed + '</tr>';
+      FrontMatterListFormat = '<ul>%s</ul>';
+      FrontMatterItemFormat = '<li>%s</li>';
       TableDataCellTag = 'td';
       TableAlignmentNames: array[TMarkdownTableColumnAlignment] of string = ('', 'left', 'center', 'right');
       DisallowedTagPattern =
@@ -89,6 +95,9 @@ type
     procedure EnterHeading(const Node: IMarkdownHeading);
     procedure WriteThematicBreak;
     procedure WriteCodeBlock(const Node: IMarkdownCodeBlock);
+    function TryWriteFrontMatter(const Node: IMarkdownCodeBlock): Boolean;
+    procedure WriteFrontMatterTable(const Properties: TArray<TMarkdownFrontMatterProperty>);
+    class function FrontMatterValueHtml(const Entry: TMarkdownFrontMatterProperty): string;
     procedure EnterBlockQuote(const Node: IMarkdownNode);
     procedure EnterList(const Node: IMarkdownList);
     procedure EnterListItem(const Node: IMarkdownNode);
@@ -334,6 +343,9 @@ end;
 
 procedure TMarkdownHtmlRenderer.WriteCodeBlock(const Node: IMarkdownCodeBlock);
 begin
+  if TryWriteFrontMatter(Node) then
+    Exit;
+
   AppendLineBreak;
   FOutput.Append('<pre><code');
 
@@ -346,6 +358,69 @@ begin
   FOutput.Append(EscapeHtml(Node.Literal));
   FOutput.Append('</code></pre>');
   AppendLineBreak;
+end;
+
+// Front matter describes the document rather than being part of it, so by
+// default it writes nothing, as in Markdig, Jekyll and Hugo. With
+// FrontMatterAsTable its properties go out as a table, the way GitHub shows
+// them; YAML the property reader does not take falls through to the code
+// block it also is.
+function TMarkdownHtmlRenderer.TryWriteFrontMatter(const Node: IMarkdownCodeBlock): Boolean;
+begin
+  var FrontMatter: IMarkdownFrontMatter;
+  Result := Supports(Node, IMarkdownFrontMatter, FrontMatter);
+  if not (Result and FOptions.FrontMatterAsTable) then
+    Exit;
+
+  var Properties: TArray<TMarkdownFrontMatterProperty>;
+  Result := TMarkdownFrontMatter.TryReadProperties(FrontMatter.Literal, Properties);
+  if Result then
+    WriteFrontMatterTable(Properties);
+end;
+
+procedure TMarkdownHtmlRenderer.WriteFrontMatterTable(const Properties: TArray<TMarkdownFrontMatterProperty>);
+begin
+  if Length(Properties) = 0 then
+    Exit;
+
+  AppendLineBreak;
+  FOutput.Append(FrontMatterTableOpenTag);
+  AppendLineBreak;
+  FOutput.Append(TableBodyOpenTag);
+  AppendLineBreak;
+
+  for var Entry in Properties do
+  begin
+    const Row = Format(FrontMatterRowFormat, [EscapeHtml(Entry.Key), FrontMatterValueHtml(Entry)]);
+    FOutput.Append(Row);
+    AppendLineBreak;
+  end;
+
+  FOutput.Append(TableBodyCloseTag);
+  AppendLineBreak;
+  FOutput.Append(TableCloseTag);
+  AppendLineBreak;
+end;
+
+class function TMarkdownHtmlRenderer.FrontMatterValueHtml(const Entry: TMarkdownFrontMatterProperty): string;
+begin
+  if not Entry.IsList then
+  begin
+    Result := EscapeHtml(Entry.Values[0]);
+    Exit;
+  end;
+
+  const Items = TStringBuilder.Create;
+  try
+    for var Value in Entry.Values do
+    begin
+      Items.Append(Format(FrontMatterItemFormat, [EscapeHtml(Value)]));
+    end;
+
+    Result := Format(FrontMatterListFormat, [Items.ToString]);
+  finally
+    Items.Free;
+  end;
 end;
 
 // An alert is written the way GitHub writes it, so stylesheets made for
@@ -766,7 +841,7 @@ begin
     FTableInBody := False;
   end;
 
-  FOutput.Append('</table>');
+  FOutput.Append(TableCloseTag);
   AppendLineBreak;
 end;
 

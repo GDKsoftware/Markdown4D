@@ -24,6 +24,12 @@ type
     procedure BuildDocument_DarkVsLightBackground;
 
     [Test]
+    procedure BuildDocument_FrontMatter_WritesThePropertiesAsATable;
+
+    [Test]
+    procedure BuildFragment_FrontMatter_WritesThePropertiesAsATable;
+
+    [Test]
     procedure BuildClipboardHtml_HasHeaderAndMarkers;
 
     [Test]
@@ -73,6 +79,23 @@ begin
 
   Assert.IsTrue(Dark.ToLower.Contains('#0d1117'));
   Assert.IsTrue(Light.ToLower.Contains('#ffffff'));
+end;
+
+procedure TMarkdownHtmlExportTests.BuildDocument_FrontMatter_WritesThePropertiesAsATable;
+begin
+  const Document = TMarkdownHtmlExport.BuildDocument('---'#10'title: Shown'#10'---'#10'# Hi', 'Doc', False);
+
+  Assert.IsTrue(Document.Contains('<th>title</th>'#10'<td>Shown</td>'), 'The properties go out as a table');
+  Assert.IsFalse(Document.Contains('<hr'), 'The opening dashes are no thematic break');
+  Assert.IsTrue(Document.Contains('<h1>Hi</h1>'));
+end;
+
+procedure TMarkdownHtmlExportTests.BuildFragment_FrontMatter_WritesThePropertiesAsATable;
+begin
+  const Fragment = TMarkdownHtmlExport.BuildFragment('---'#10'tags: [a, b]'#10'---'#10'Body');
+
+  Assert.IsTrue(Fragment.StartsWith('<table class="front-matter">'));
+  Assert.IsTrue(Fragment.Contains('<ul><li>a</li><li>b</li></ul>'));
 end;
 
 procedure TMarkdownHtmlExportTests.BuildClipboardHtml_HasHeaderAndMarkers;

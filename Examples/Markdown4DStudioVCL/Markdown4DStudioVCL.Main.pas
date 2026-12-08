@@ -346,6 +346,9 @@ begin
   TChartBlockOverride.RegisterOverride;
   TMermaidBlockOverride.RegisterOverride;
 
+  mdPreview.SyntaxExtensions := StudioSyntaxExtensions;
+  mdEditor.SyntaxExtensions := StudioSyntaxExtensions;
+
   FLightTheme := TMarkdownTheme.CreateLight;
   FDarkTheme := TMarkdownTheme.CreateDark;
 

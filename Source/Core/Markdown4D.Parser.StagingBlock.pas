@@ -41,6 +41,8 @@ type
     FFenceChar: Char;
     FFenceLength: Integer;
     FFenceOffset: Integer;
+    FIsFrontMatter: Boolean;
+    FClosingFence: string;
     FHtmlKind: THtmlBlockKind;
     FListData: TListData;
     FTableAlignments: TArray<TMarkdownTableColumnAlignment>;
@@ -73,6 +75,10 @@ type
     property FenceChar: Char read FFenceChar write FFenceChar;
     property FenceLength: Integer read FFenceLength write FFenceLength;
     property FenceOffset: Integer read FFenceOffset write FFenceOffset;
+    // A code block that holds the front matter of the document, and the line
+    // that closed it.
+    property IsFrontMatter: Boolean read FIsFrontMatter write FIsFrontMatter;
+    property ClosingFence: string read FClosingFence write FClosingFence;
     property HtmlKind: THtmlBlockKind read FHtmlKind write FHtmlKind;
     property ListData: TListData read FListData write FListData;
     property TableAlignments: TArray<TMarkdownTableColumnAlignment> read FTableAlignments write FTableAlignments;
