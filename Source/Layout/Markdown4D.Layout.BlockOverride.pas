@@ -111,6 +111,9 @@ type
     ['{A0D46F17-3C85-4E29-8B60-91F5D2A7C438}']
     function GetName: string;
     function Handles(const Node: IMarkdownNode): Boolean;
+    // Draws the block with its top at Top and returns its height. x = 0 is the
+    // left edge of the text column the block sits in, inside the indent of a
+    // list item or a block quote, and Context.Width reaches to its right edge.
     function LayoutBlock(const Node: IMarkdownNode; const Top: Single; const Context: ILayoutBlockContext): Single;
     property Name: string read GetName;
   end;

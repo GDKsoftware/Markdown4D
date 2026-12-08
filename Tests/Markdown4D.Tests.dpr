@@ -86,6 +86,7 @@ uses
   Markdown4D.Extensions.Mermaid.Layout.Tests in 'Markdown4D.Extensions.Mermaid.Layout.Tests.pas',
   Markdown4D.Extensions.Mermaid.ClassDiagram.Tests in 'Markdown4D.Extensions.Mermaid.ClassDiagram.Tests.pas',
   Markdown4D.Extensions.Api.Tests in 'Markdown4D.Extensions.Api.Tests.pas',
+  Markdown4D.Layout.BlockOverride.Position.Tests in 'Markdown4D.Layout.BlockOverride.Position.Tests.pas',
   Markdown4D.Extensions.V11.Tests in 'Markdown4D.Extensions.V11.Tests.pas',
   Markdown4D.Extensions.Admonition.Tests in 'Markdown4D.Extensions.Admonition.Tests.pas',
   Markdown4D.Viewer.Extensions.Cluster1.Tests in 'Markdown4D.Viewer.Extensions.Cluster1.Tests.pas',

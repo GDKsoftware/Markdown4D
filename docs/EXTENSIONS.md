@@ -432,16 +432,16 @@ and the rest. Read `Markdown4D.Theme.pas` for the full member list, and prefer
 theme members over hard-coded colours so your block tracks the light and dark
 presets.
 
-**Coordinate origin.** The context's coordinate space is local to the block. The
-`Top` you receive is already inset by the theme's `ContentPadding` **vertically**,
-so draw at the `Top` you are given. The **x** origin is `0`, and `Context.Width`
-is the content width already reduced by the left content padding and the block's
-own indent (`FWidth - ContentPadding - Command.X`); it is not the full page
-width. Drawing conventionally starts at `x = 0` and fills to `Context.Width`, as
-the shipped chart and mermaid overrides do. A block that fills `0..Width` therefore
-sits flush with the left content edge but is not full-bleed on the right; it is not
-horizontally inset to match body text, because `Top` is pre-padded while the x
-origin is not.
+**Coordinate origin.** The context's coordinate space is the text column the
+block sits in. The `Top` you receive already lies below the theme's
+`ContentPadding` and the blocks above, so draw at the `Top` you are given.
+`x = 0` is the left edge of the column, where the text above and below the block
+starts: the content padding at the top level, and the indent of a list item or a
+block quote inside one. `Context.Width` reaches from there to the right edge of
+the column, the content padding short of the page's right edge. A block that
+fills `0..Context.Width`, as the shipped chart and mermaid overrides do, lines up
+with the body text on both sides and stays inside the indent of a list or a
+quote. The `Left` you pass to `AppendNested` counts from the same `x = 0`.
 
 ```pascal
 function TAdmonitionBlockOverride.GetName: string;
@@ -772,9 +772,13 @@ code block. Styling (`style`, `classDef`, `cssClass`, `:::name`), interaction
 (`click`, `link`, `callback`) and one-line `accTitle:` / `accDescr:` lines are
 read and ignored.
 
-A class diagram stays within the width of the viewer: groups of classes that no
-relation connects are placed side by side in rows that wrap at that width, and a
-group that is wider on its own is drawn smaller to fit.
+Flowcharts and class diagrams stay within the width of their text column.
+Groups of classes that no relation connects are placed side by side in rows that
+wrap at that width. A flowchart, or a group of classes, that is still wider is
+drawn smaller until it fits: boxes, text, arrowheads and markers alike, while
+lines keep their width. Below a tenth of its size the text could no longer be
+read, so a diagram that would need less keeps that size and runs past the right
+edge.
 
 The override claims a node **only when a model
 parses**, so anything outside the subset degrades to an ordinary highlighted code

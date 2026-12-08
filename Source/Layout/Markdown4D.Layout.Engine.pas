@@ -435,6 +435,7 @@ type
     procedure JoinLeafRuns(const ListDepth, FirstItemIndex: Integer; const Leading, Trailing: TDisplayTextJoin);
     procedure ProcessBlock(const Command: TLayoutCommand);
     function TryApplyBlockOverride(const Command: TLayoutCommand; const Handler: ILayoutBlockOverride): Boolean;
+    procedure ShiftItemsFrom(const FirstItemIndex: Integer; const DeltaX: Single);
     procedure DropItemsFrom(const FirstItemIndex: Integer);
     procedure ProcessListItem(const Command: TLayoutCommand);
     procedure EmitListMarker(const Command: TLayoutCommand);
@@ -1016,7 +1017,9 @@ begin
 end;
 
 // Extension code may fail on any input, so every exception counts. With an
-// error sink the block then falls back to plain markdown.
+// error sink the block then falls back to plain markdown. An override draws
+// from x = 0, and what it drew moves to the left edge of the block's text
+// column, the way its Top already sits below the content padding.
 function TLayoutWorker.TryApplyBlockOverride(const Command: TLayoutCommand; const Handler: ILayoutBlockOverride): Boolean;
 begin
   const FirstItemIndex = FItems.Count;
@@ -1025,6 +1028,8 @@ begin
 
   try
     const Height = Handler.LayoutBlock(Command.Node, FCurrentY, Context);
+    ShiftItemsFrom(FirstItemIndex, Command.X);
+
     FCurrentY := FCurrentY + Height;
     Result := True;
   except
@@ -1037,6 +1042,18 @@ begin
       FEnvironment.ExtensionErrors.ExtensionFailed(Handler.Name, Error);
       Result := False;
     end;
+  end;
+end;
+
+procedure TLayoutWorker.ShiftItemsFrom(const FirstItemIndex: Integer; const DeltaX: Single);
+begin
+  const NeedsShift = (Abs(DeltaX) > ShiftEpsilon);
+  if not NeedsShift then
+    Exit;
+
+  for var Index := FirstItemIndex to FItems.Count - 1 do
+  begin
+    FItems[Index] := ShiftedItem(FItems[Index], DeltaX, 0);
   end;
 end;
 
