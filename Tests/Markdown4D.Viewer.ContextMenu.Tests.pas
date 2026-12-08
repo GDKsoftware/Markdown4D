@@ -8,6 +8,7 @@ uses
   DUnitX.TestFramework,
   Markdown4D.Layout.Interfaces,
   Markdown4D.Theme,
+  Markdown4D.Layout.KeyConvention,
   Markdown4D.Viewer.Model,
   Markdown4D.Viewer.ContextMenu;
 
@@ -23,6 +24,7 @@ type
       FTheme: TMarkdownTheme;
       FMeasurer: ITextMeasurer;
       FModel: TMarkdownViewerModel;
+      FConvention: TMarkdownKeyConvention;
     function ItemFor(const Command: TViewerContextCommand): TViewerContextItem;
     procedure SelectFirstWord;
 
@@ -64,6 +66,14 @@ type
     procedure Build_CopyAsMarkdown_ShowsCtrlShiftC;
 
     [Test]
+    [TestCase('Copy', 'Copy,67')]
+    [TestCase('SelectAll', 'SelectAll,65')]
+    procedure Build_MacOSItem_ShowsTheCmdShortcut(const Command: TViewerContextCommand; const KeyCode: Integer);
+
+    [Test]
+    procedure Build_MacOSCopyAsMarkdown_ShowsShiftCmdC;
+
+    [Test]
     procedure Build_CopyAsMarkdownSwitchedOff_LeavesTheEntryOut;
 
     [Test]
@@ -84,6 +94,7 @@ begin
   FModel := TMarkdownViewerModel.Create(FTheme, FMeasurer);
   FModel.SetViewport(ViewportWidth, ViewportHeight);
   FModel.Text := SampleMarkdown;
+  FConvention := TMarkdownKeyConvention.Windows;
 end;
 
 procedure TMarkdownViewerContextMenuTests.TearDown;
@@ -99,7 +110,7 @@ end;
 
 function TMarkdownViewerContextMenuTests.ItemFor(const Command: TViewerContextCommand): TViewerContextItem;
 begin
-  for var Item in TMarkdownViewerContextMenu.Build(FModel, True) do
+  for var Item in TMarkdownViewerContextMenu.Build(FModel, True, FConvention) do
   begin
     if Item.Command = Command then
     begin
@@ -165,9 +176,30 @@ begin
   Assert.AreEqual(Integer(Expected), Integer(Actual));
 end;
 
+procedure TMarkdownViewerContextMenuTests.Build_MacOSItem_ShowsTheCmdShortcut(const Command: TViewerContextCommand;
+  const KeyCode: Integer);
+begin
+  FConvention := TMarkdownKeyConvention.MacOS;
+  const Expected = (scCommand or KeyCode);
+
+  const Actual = ItemFor(Command).ShortCut;
+
+  Assert.AreEqual(Integer(Expected), Integer(Actual));
+end;
+
+procedure TMarkdownViewerContextMenuTests.Build_MacOSCopyAsMarkdown_ShowsShiftCmdC;
+begin
+  FConvention := TMarkdownKeyConvention.MacOS;
+  const Expected = (scCommand or scShift or Ord('C'));
+
+  const Actual = ItemFor(TViewerContextCommand.CopyAsMarkdown).ShortCut;
+
+  Assert.AreEqual(Integer(Expected), Integer(Actual));
+end;
+
 procedure TMarkdownViewerContextMenuTests.Build_CopyAsMarkdownSwitchedOff_LeavesTheEntryOut;
 begin
-  const Items = TMarkdownViewerContextMenu.Build(FModel, False);
+  const Items = TMarkdownViewerContextMenu.Build(FModel, False, FConvention);
 
   for var Item in Items do
   begin

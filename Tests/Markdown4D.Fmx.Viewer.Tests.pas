@@ -173,7 +173,28 @@ type
     procedure Keyboard_CtrlInsert_WritesAgainWhenTheTextDidNotArrive;
 
     [Test]
+    procedure Keyboard_CmdA_SelectsWholeDocument;
+
+    [Test]
+    procedure Keyboard_CmdC_CopiesTheSelection;
+
+    [Test]
+    procedure Keyboard_ShiftCmdC_CopiesMarkdown;
+
+    [Test]
+    procedure Keyboard_CmdPlus_ZoomsInOneLevel;
+
+    [Test]
+    procedure KeyConvention_OnWindows_IsWindows;
+
+    [Test]
+    procedure ContextMenuShortCut_MacOS_ReadsAsCmd;
+
+    [Test]
     procedure CtrlWheel_Up_ZoomsInOneLevel;
+
+    [Test]
+    procedure MacOSCmdWheel_Up_ZoomsInOneLevel;
 
     [Test]
     [TestCase('MainKeyboard', '187')]
@@ -280,7 +301,11 @@ uses
   Markdown4D.Defines,
   Markdown4D.Pipeline,
   Markdown4D.Extensions.Interfaces,
-  Markdown4D.Extensions.WikiLinks;
+  Markdown4D.Extensions.WikiLinks,
+  Markdown4D.Layout.KeyConvention,
+  FMX.Consts,
+  FMX.Menus,
+  FMX.Platform;
 
 const
   WikiLinkMarkdown = '[[note#A heading|text]]';
@@ -565,6 +590,87 @@ begin
   finally
     Clipboard.Restore;
   end;
+end;
+
+procedure TMarkdownFmxViewerTests.Keyboard_CmdA_SelectsWholeDocument;
+begin
+  FViewer.Text := KeyboardMarkdown;
+
+  PressKey(vkA, [ssCommand]);
+
+  Assert.AreEqual(KeyboardMarkdown, FViewer.SelectedText);
+end;
+
+procedure TMarkdownFmxViewerTests.Keyboard_CmdC_CopiesTheSelection;
+begin
+  var Clipboard: TFmxClipboardSwap;
+  Clipboard.Replace;
+  try
+    FViewer.Text := BoldWordMarkdown;
+    FViewer.FindText(BoldWord);
+
+    PressKey(vkC, [ssCommand]);
+
+    Assert.AreEqual(BoldWord, Clipboard.Text);
+  finally
+    Clipboard.Restore;
+  end;
+end;
+
+procedure TMarkdownFmxViewerTests.Keyboard_ShiftCmdC_CopiesMarkdown;
+begin
+  var Clipboard: TFmxClipboardSwap;
+  Clipboard.Replace;
+  try
+    FViewer.Text := BoldWordMarkdown;
+    FViewer.FindText(BoldWord);
+
+    PressKey(vkC, [ssCommand, ssShift]);
+
+    Assert.AreEqual('**bold**', Clipboard.Text);
+  finally
+    Clipboard.Restore;
+  end;
+end;
+
+procedure TMarkdownFmxViewerTests.Keyboard_CmdPlus_ZoomsInOneLevel;
+begin
+  FViewer.Text := KeyboardMarkdown;
+
+  PressKey(vkAdd, [ssCommand]);
+
+  Assert.AreEqual(110, FViewer.Zoom);
+end;
+
+procedure TMarkdownFmxViewerTests.KeyConvention_OnWindows_IsWindows;
+begin
+  Assert.AreEqual<TMarkdownKeyConvention>(TMarkdownKeyConvention.Windows, FViewer.KeyConvention);
+end;
+
+// The menu shows a shortcut through FMX's own menu service, which names
+// scCommand Cmd (and draws it as the Cmd symbol on a Mac).
+procedure TMarkdownFmxViewerTests.ContextMenuShortCut_MacOS_ReadsAsCmd;
+begin
+  var MenuService: IFMXMenuService;
+  const HasMenuService = TPlatformServices.Current.SupportsPlatformService(IFMXMenuService, MenuService);
+  Assert.IsTrue(HasMenuService);
+  const CopyShortCut = TMarkdownKeyConvention.MacOS.CommandShortCut(vkC);
+
+  const Actual = MenuService.ShortCutToText(CopyShortCut);
+
+  Assert.AreEqual(SmkcCmd + 'C', Actual);
+end;
+
+procedure TMarkdownFmxViewerTests.MacOSCmdWheel_Up_ZoomsInOneLevel;
+begin
+  FViewer.Text := KeyboardMarkdown;
+  FViewer.KeyConvention := TMarkdownKeyConvention.MacOS;
+
+  var Handled := False;
+  TMarkdownViewerAccess(FViewer).MouseWheel([ssCommand], WheelNotchUp, Handled);
+
+  Assert.IsTrue(Handled);
+  Assert.AreEqual(110, FViewer.Zoom);
 end;
 
 procedure TMarkdownFmxViewerTests.CtrlWheel_Up_ZoomsInOneLevel;

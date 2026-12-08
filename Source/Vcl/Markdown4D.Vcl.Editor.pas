@@ -389,6 +389,7 @@ uses
   Vcl.Themes,
   Markdown4D.Editor.PreviewScroll,
   Markdown4D.Layout.Defaults,
+  Markdown4D.Layout.KeyConvention,
   Markdown4D.Vcl.Clipboard,
   Markdown4D.Vcl.ScrollBarTheme;
 
@@ -1356,7 +1357,7 @@ begin
 
   FContextMenu.Items.Clear;
 
-  for var Item in TMarkdownEditorContextMenu.Build(FModel, CanPaste) do
+  for var Item in TMarkdownEditorContextMenu.Build(FModel, CanPaste, TMarkdownKeyConvention.Windows) do
   begin
     if Item.StartsGroup and (FContextMenu.Items.Count > 0) then
     begin
@@ -2088,7 +2089,7 @@ begin
 
   inherited KeyDown(Key, Shift);
 
-  if not ApplyKeyStroke(TMarkdownEditorKeymap.Resolve(Key, Shift)) then
+  if not ApplyKeyStroke(TMarkdownEditorKeymap.Resolve(Key, Shift, TMarkdownKeyConvention.Windows)) then
     Exit;
 
   Key := 0;

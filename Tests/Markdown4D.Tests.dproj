@@ -163,6 +163,7 @@
         <DCCReference Include="Markdown4D.Tests.ColumnsOverride.pas"/>
         <DCCReference Include="Markdown4D.Vcl.Wedge.Tests.pas"/>
         <DCCReference Include="Markdown4D.Vcl.Polygon.Tests.pas"/>
+        <DCCReference Include="..\Source\Layout\Markdown4D.Layout.KeyConvention.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Editor.Keys.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Editor.Actions.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Editor.InlineStyle.pas"/>

@@ -6,6 +6,7 @@ interface
 
 uses
   DUnitX.TestFramework,
+  Markdown4D.Layout.KeyConvention,
   Markdown4D.Editor.Model,
   Markdown4D.Editor.ContextMenu;
 
@@ -17,6 +18,7 @@ type
       SampleText = 'Hello world';
     var
       FModel: TMarkdownEditorModel;
+      FConvention: TMarkdownKeyConvention;
     function ItemFor(const Command: TEditorContextCommand;
       const ClipboardHasText: Boolean): TEditorContextItem;
 
@@ -65,6 +67,17 @@ type
     procedure Build_Item_ShowsTheShortcutTheEditorHandles(const Command: TEditorContextCommand;
                                                           const KeyCode: Integer;
                                                           const WithCtrl: Boolean);
+
+    [Test]
+    [TestCase('Undo', 'Undo,90')]
+    [TestCase('Cut', 'Cut,88')]
+    [TestCase('Copy', 'Copy,67')]
+    [TestCase('Paste', 'Paste,86')]
+    [TestCase('SelectAll', 'SelectAll,65')]
+    procedure Build_MacOSItem_ShowsTheCmdShortcut(const Command: TEditorContextCommand; const KeyCode: Integer);
+
+    [Test]
+    procedure Build_MacOSRedo_ShowsShiftCmdZ;
   end;
 
 implementation
@@ -76,6 +89,7 @@ procedure TMarkdownEditorContextMenuTests.Setup;
 begin
   FModel := TMarkdownEditorModel.Create;
   FModel.LoadText(SampleText);
+  FConvention := TMarkdownKeyConvention.Windows;
 end;
 
 procedure TMarkdownEditorContextMenuTests.TearDown;
@@ -86,7 +100,7 @@ end;
 function TMarkdownEditorContextMenuTests.ItemFor(const Command: TEditorContextCommand;
   const ClipboardHasText: Boolean): TEditorContextItem;
 begin
-  for var Item in TMarkdownEditorContextMenu.Build(FModel, ClipboardHasText) do
+  for var Item in TMarkdownEditorContextMenu.Build(FModel, ClipboardHasText, FConvention) do
   begin
     if Item.Command = Command then
     begin
@@ -170,6 +184,27 @@ begin
     Expected := Expected or scCtrl;
 
   const Actual = ItemFor(Command, True).ShortCut;
+
+  Assert.AreEqual(Integer(Expected), Integer(Actual));
+end;
+
+procedure TMarkdownEditorContextMenuTests.Build_MacOSItem_ShowsTheCmdShortcut(const Command: TEditorContextCommand;
+  const KeyCode: Integer);
+begin
+  FConvention := TMarkdownKeyConvention.MacOS;
+  const Expected = (scCommand or KeyCode);
+
+  const Actual = ItemFor(Command, True).ShortCut;
+
+  Assert.AreEqual(Integer(Expected), Integer(Actual));
+end;
+
+procedure TMarkdownEditorContextMenuTests.Build_MacOSRedo_ShowsShiftCmdZ;
+begin
+  FConvention := TMarkdownKeyConvention.MacOS;
+  const Expected = (scCommand or scShift or Ord('Z'));
+
+  const Actual = ItemFor(TEditorContextCommand.Redo, True).ShortCut;
 
   Assert.AreEqual(Integer(Expected), Integer(Actual));
 end;

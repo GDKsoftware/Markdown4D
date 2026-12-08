@@ -165,6 +165,7 @@
         <DCCReference Include="..\Source\Layout\Markdown4D.Layout.TextAnchor.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Layout.TextSearch.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Layout.Zoom.pas"/>
+        <DCCReference Include="..\Source\Layout\Markdown4D.Layout.KeyConvention.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Layout.SelectedMarkdown.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Layout.InlineHtml.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Layout.Disclosure.pas"/>

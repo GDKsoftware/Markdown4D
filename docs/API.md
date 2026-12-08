@@ -723,6 +723,7 @@ same.
 | `SourceLineToScrollOffset(const SourceLine: Integer): Single` / `ScrollOffsetToSourceLine(const Offset: Single): Integer` | Where a line of `Text` shows, as the `ScrollOffset` that brings it to the top, and which line shows at an offset, so a host with its own editor can keep it in step with the viewer. Lines count from 0. Every rendered line knows the source line it came from, inside long lists, tables and code blocks too; between them the answer is interpolated |
 | `LayoutCount: Integer` | Advances on every relayout (first width, resize, arriving images), so a host can notice layout-derived state going stale |
 | `DisplayList: IMarkdownDisplayList` | The rendered primitives, for advanced hosts |
+| `KeyConvention: TMarkdownKeyConvention` | FMX only. Which shortcuts the context menu shows: `MacOS` (Cmd) on macOS and iOS, `Windows` (Ctrl) elsewhere, set at creation. The keys work under both (see [Keyboard](#keyboard)) |
 
 ### Events
 
@@ -820,7 +821,8 @@ whenever their content overflows.
 
 A focused viewer scrolls on the arrow keys, `PgUp` / `PgDn`, `Home` and `End`.
 `Ctrl+A` selects the document, `Ctrl+C` copies the selection and `Ctrl+Shift+C`
-copies its markdown. Right-clicking opens a `Copy` / `Copy as Markdown` /
+copies its markdown; the FMX viewer takes Cmd for Ctrl as well (see
+[Keyboard](#keyboard)). Right-clicking opens a `Copy` / `Copy as Markdown` /
 `Select All` menu; assigning `PopupMenu` replaces it with the host's own menu.
 
 ### Image settings
@@ -893,6 +895,7 @@ control lives in `Markdown4D.Vcl.Editor`, the FMX control in
 | `CopyToClipboard` / `CutToClipboard` / `PasteFromClipboard` | Copy, cut and paste as `Ctrl+C`, `Ctrl+X` and `Ctrl+V` do, for an Edit menu, toolbar or context menu of the host's own. A paste turns its line breaks into the editor's and replaces the selection; a clipboard without text, or with an empty text, leaves the editor as it was. A cut and a paste are each an undo step of their own, apart from the typing around them. Both editors try again while another program holds the clipboard, as the viewers do, and a cut keeps the text when the copy did not get there. The VCL editor knows that moment by `EClipboardException`. The FMX editor knows it by an exception from the clipboard service, except errors in the program itself (such as access violations, heap and assertion errors) and `EAbort`, which reach the application; and by an empty text while the service's `HasText` still sees text, which is what FMX's service for Windows reads from a clipboard another program holds |
 | `CanPaste: Boolean` | True when the clipboard holds text, to enable a Paste item. The VCL editor looks at the formats on the clipboard without opening it, so it stays True while another program holds the clipboard. The FMX editor asks `IFMXExtendedClipboardService.HasText` of any clipboard service that offers it, which FMX's service for Windows answers from the formats without opening the clipboard, and asks a service without it for its text. In the FMX editor a service that raises counts as holding no text, with the same exceptions as above |
 | `AttachPreview(const Viewer: TMarkdownViewer)` / `DetachPreview` | Bind a live preview viewer |
+| `KeyConvention: TMarkdownKeyConvention` | FMX only. Which keys move and delete and which shortcuts the context menu shows: `MacOS` on macOS and iOS, `Windows` elsewhere, set at creation (see [Keyboard](#keyboard)) |
 | `FlushPreview` | Force a pending preview refresh immediately |
 
 ### Events
@@ -926,6 +929,32 @@ FEditor.AttachPreview(FPreview);
 FEditor.Text := '# Live preview'#10#10 + 'Type on the left, rendered on the right.';
 ```
 
+### Keyboard
+
+The editor takes the keys of a Windows text box: the arrows, `Home` / `End` for
+the line on screen, `Ctrl+Home` / `Ctrl+End` for the document, `Ctrl` with an
+arrow to move a word, `Ctrl+Backspace` / `Ctrl+Delete` to delete one, `Tab` /
+`Shift+Tab` to indent, and `Ctrl` with `A`, `C`, `X`, `V`, `Z` (with `Shift` to
+redo), `Y`, `B`, `I` and `K`. Shift with a movement key extends the selection.
+
+FMX does not turn Ctrl into Cmd by itself, so the FMX viewer and editor take Cmd
+wherever they take Ctrl, as FMX's own `TMemo` and `TEdit` do, including Cmd+wheel
+to zoom, since macOS keeps Ctrl+scroll for its own screen zoom. On macOS and iOS
+the FMX editor also follows Apple's conventions (`KeyConvention` is `MacOS`):
+
+| Keys | Does |
+|------|------|
+| Option+Left / Option+Right | Move a word |
+| Cmd+Left / Cmd+Right | Move to the start or end of the line on screen |
+| Cmd+Up / Cmd+Down | Move to the start or end of the document |
+| Option+Delete / Option+Fn+Delete | Delete the word before or after the caret |
+| Cmd+Delete | Delete the line on screen up to the caret; at its start, join the line above |
+| Shift+Cmd+Z | Redo |
+
+Option with a letter is left alone, because it types a character on a Mac
+keyboard. The context menus show `Cmd` instead of `Ctrl`, and `Shift+Cmd+Z` for
+Redo. The VCL controls keep the Windows keys.
+
 ## Translating
 
 Every text the viewer and the editor show is a `resourcestring` in unit
@@ -935,8 +964,8 @@ Delphi translation tools and resource DLLs pick them up like the VCL's own
 strings. The alert titles appear in the HTML that `ToHtml` writes as well.
 
 The context menus show each entry's shortcut through the menu item's `ShortCut`,
-so its text (`Ctrl+C`, or `Strg+C` in a German build) comes from Delphi's own
-translated key names.
+so its text (`Ctrl+C`, or `Strg+C` in a German build, and the Cmd symbol on
+macOS) comes from Delphi's own translated key names.
 
 ## Drawing SVG
 
