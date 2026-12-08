@@ -49,6 +49,7 @@ uses
   Markdown4D.Viewer.Clicks,
   Markdown4D.Layout.ResizePacer,
   Markdown4D.Layout.Zoom,
+  Markdown4D.Layout.KeyConvention,
   Markdown4D.Layout.Pointer,
   Markdown4D.AutoScroll,
   Markdown4D.Fmx.AutoScroll,
@@ -153,6 +154,7 @@ type
       FZoomPacer: TMarkdownResizePacer;
       FPendingZoom: Integer;
       FCopyAsMarkdown: Boolean;
+      FKeyConvention: TMarkdownKeyConvention;
       FOnExtensionError: TMarkdownExtensionErrorEvent;
     procedure CreateFlushTimer;
     procedure CreateResizeTimer;
@@ -334,6 +336,10 @@ type
     property LayoutCount: Integer read GetLayoutCount;
     property SelectedText: string read GetSelectedText;
     property IsAutoScrolling: Boolean read GetIsAutoScrolling;
+    // The shortcuts the context menu shows, set to the platform's own at
+    // creation: Cmd on macOS, Ctrl elsewhere. The viewer takes Ctrl and Cmd
+    // under either.
+    property KeyConvention: TMarkdownKeyConvention read FKeyConvention write FKeyConvention;
 
   published
     property Text: string read GetText write SetText stored IsTextStored;
@@ -453,6 +459,7 @@ begin
   CreateCopyFeedbackTimer;
   FPendingZoom := TMarkdownZoom.DefaultPercent;
   FCopyAsMarkdown := True;
+  FKeyConvention := TMarkdownKeyConvention.Native;
 
   TMarkdownViewerShared.RegisterDefaultHighlighters;
   ApplyViewportNow;
@@ -782,7 +789,7 @@ begin
 
   FContextMenu.Clear;
 
-  for var Item in TMarkdownViewerContextMenu.Build(FModel, FCopyAsMarkdown) do
+  for var Item in TMarkdownViewerContextMenu.Build(FModel, FCopyAsMarkdown, FKeyConvention) do
   begin
     var Entry := TMenuItem.Create(FContextMenu);
     Entry.Parent := FContextMenu;
@@ -1286,7 +1293,8 @@ begin
     Exit;
   end;
 
-  if ssCtrl in Shift then
+  // macOS keeps Ctrl+scroll for its own screen zoom, so Cmd zooms there.
+  if TMarkdownKeyConvention.IsCommandHeld(Shift) then
   begin
     if WheelDelta > 0 then
       ZoomIn
@@ -1371,7 +1379,7 @@ function TMarkdownViewer.HandleKey(const Key: Word; const Shift: TShiftState): B
 begin
   Result := True;
 
-  if ssCtrl in Shift then
+  if TMarkdownKeyConvention.IsCommandHeld(Shift) then
   begin
     case Key of
       vkA:
@@ -1380,7 +1388,7 @@ begin
         CopyForShortcut(Shift);
       vkInsert:
         begin
-          Result := (Shift * [ssShift, ssCtrl, ssAlt] = [ssCtrl]);
+          Result := (Shift * [ssShift, ssAlt] = []);
           if Result then
             CopySelectionToClipboard;
         end;

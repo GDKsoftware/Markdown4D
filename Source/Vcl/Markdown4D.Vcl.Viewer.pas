@@ -428,6 +428,7 @@ uses
   Markdown4D.Image.Svg.Native,
   Markdown4D.Vcl.ImageDecoder,
   Markdown4D.Layout.Defaults,
+  Markdown4D.Layout.KeyConvention,
   Markdown4D,
   Markdown4D.Layout.HitTest,
   Markdown4D.Layout.Renderer,
@@ -766,7 +767,7 @@ begin
 
   FContextMenu.Items.Clear;
 
-  for var Item in TMarkdownViewerContextMenu.Build(FModel, FCopyAsMarkdown) do
+  for var Item in TMarkdownViewerContextMenu.Build(FModel, FCopyAsMarkdown, TMarkdownKeyConvention.Windows) do
   begin
     if Item.StartsGroup and (FContextMenu.Items.Count > 0) then
     begin

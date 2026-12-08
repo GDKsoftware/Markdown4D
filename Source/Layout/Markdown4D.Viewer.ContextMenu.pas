@@ -13,6 +13,7 @@ interface
 
 uses
   System.Classes,
+  Markdown4D.Layout.KeyConvention,
   Markdown4D.Viewer.Model;
 
 type
@@ -32,9 +33,11 @@ type
 
   TMarkdownViewerContextMenu = record
     // ShowsCopyAsMarkdown leaves the Copy as Markdown entry out when False, for
-    // an application that does not offer the source to its readers.
+    // an application that does not offer the source to its readers. Convention
+    // picks the shortcuts the entries show: Ctrl on Windows, Cmd on macOS.
     class function Build(const Model: TMarkdownViewerModel;
-                         const ShowsCopyAsMarkdown: Boolean): TArray<TViewerContextItem>; static;
+                         const ShowsCopyAsMarkdown: Boolean;
+                         const Convention: TMarkdownKeyConvention): TArray<TViewerContextItem>; static;
     // Runs the entries that only touch the selection. Copy returns False because
     // it needs the host's clipboard.
     class function Execute(const Model: TMarkdownViewerModel;
@@ -47,11 +50,6 @@ uses
   System.UITypes,
   Markdown4D.Consts;
 
-const
-  CopyShortCut = scCtrl or vkC;
-  CopyAsMarkdownShortCut = scCtrl or scShift or vkC;
-  SelectAllShortCut = scCtrl or vkA;
-
 class function TViewerContextItem.Create(const Command: TViewerContextCommand; const Caption: string;
   const Enabled, StartsGroup: Boolean; const ShortCut: TShortCut): TViewerContextItem;
 begin
@@ -63,17 +61,18 @@ begin
 end;
 
 class function TMarkdownViewerContextMenu.Build(const Model: TMarkdownViewerModel;
-  const ShowsCopyAsMarkdown: Boolean): TArray<TViewerContextItem>;
+  const ShowsCopyAsMarkdown: Boolean; const Convention: TMarkdownKeyConvention): TArray<TViewerContextItem>;
 begin
   const HasSelection = Model.HasSelection;
+  const CopyShortCut = Convention.CommandShortCut(vkC);
   Result := [TViewerContextItem.Create(TViewerContextCommand.Copy, CopyMenuCaption, HasSelection, False, CopyShortCut)];
 
   if ShowsCopyAsMarkdown then
     Result := Result + [TViewerContextItem.Create(TViewerContextCommand.CopyAsMarkdown, CopyAsMarkdownMenuCaption,
-                                                  HasSelection, False, CopyAsMarkdownShortCut)];
+                                                  HasSelection, False, CopyShortCut or scShift)];
 
   Result := Result + [TViewerContextItem.Create(TViewerContextCommand.SelectAll, SelectAllMenuCaption,
-                                                Model.HasSelectableText, True, SelectAllShortCut)];
+                                                Model.HasSelectableText, True, Convention.CommandShortCut(vkA))];
 end;
 
 class function TMarkdownViewerContextMenu.Execute(const Model: TMarkdownViewerModel;

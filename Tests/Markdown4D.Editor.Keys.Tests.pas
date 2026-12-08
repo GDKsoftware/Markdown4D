@@ -5,13 +5,19 @@ unit Markdown4D.Editor.Keys.Tests;
 interface
 
 uses
+  System.Classes,
   DUnitX.TestFramework,
+  Markdown4D.Layout.KeyConvention,
   Markdown4D.Editor.Model,
   Markdown4D.Editor.Keys;
 
 type
   [TestFixture]
   TMarkdownEditorKeymapTests = class
+  private
+    class function ResolveOnWindows(const Key: Word; const Shift: TShiftState): TEditorKeyStroke; static;
+    class function ResolveOnMacOS(const Key: Word; const Shift: TShiftState): TEditorKeyStroke; static;
+
   public
     [Test]
     procedure Resolve_PlainLeftArrow_ReturnsMoveLeft;
@@ -66,6 +72,95 @@ type
 
     [Test]
     procedure Resolve_UnmappedKey_IsNotHandled;
+
+    [Test]
+    [TestCase('A', '65,SelectAll')]
+    [TestCase('C', '67,Copy')]
+    [TestCase('X', '88,Cut')]
+    [TestCase('V', '86,Paste')]
+    [TestCase('Z', '90,Undo')]
+    [TestCase('Y', '89,Redo')]
+    [TestCase('B', '66,Bold')]
+    [TestCase('I', '73,Italic')]
+    [TestCase('K', '75,Link')]
+    [TestCase('Left', '37,MoveWordLeft')]
+    [TestCase('Backspace', '8,DeleteWordLeft')]
+    procedure Resolve_WindowsCmdKey_ActsAsCtrl(const Key: Word; const Expected: TEditorKeyAction);
+
+    [Test]
+    [TestCase('A', '65,SelectAll')]
+    [TestCase('C', '67,Copy')]
+    [TestCase('X', '88,Cut')]
+    [TestCase('V', '86,Paste')]
+    [TestCase('Z', '90,Undo')]
+    [TestCase('Y', '89,Redo')]
+    [TestCase('B', '66,Bold')]
+    [TestCase('I', '73,Italic')]
+    [TestCase('K', '75,Link')]
+    [TestCase('Plus', '187,ZoomIn')]
+    [TestCase('Zero', '48,ResetZoom')]
+    [TestCase('Home', '36,MoveDocumentStart')]
+    [TestCase('ForwardDelete', '46,DeleteWordRight')]
+    procedure Resolve_MacOSCmdKey_ActsAsCtrlOnWindows(const Key: Word; const Expected: TEditorKeyAction);
+
+    [Test]
+    procedure Resolve_MacOSShiftCmdZ_ReturnsRedo;
+
+    [Test]
+    [TestCase('Left', '37,MoveLineStart')]
+    [TestCase('Right', '39,MoveLineEnd')]
+    [TestCase('Up', '38,MoveDocumentStart')]
+    [TestCase('Down', '40,MoveDocumentEnd')]
+    [TestCase('Backspace', '8,DeleteToLineStart')]
+    procedure Resolve_MacOSCmdArrowOrBackspace_ReachesLineOrDocument(const Key: Word;
+                                                                     const Expected: TEditorKeyAction);
+
+    [Test]
+    procedure Resolve_MacOSShiftCmdLeft_ExtendsToLineStart;
+
+    [Test]
+    [TestCase('Left', '37,MoveWordLeft')]
+    [TestCase('Right', '39,MoveWordRight')]
+    [TestCase('Backspace', '8,DeleteWordLeft')]
+    [TestCase('ForwardDelete', '46,DeleteWordRight')]
+    procedure Resolve_MacOSOptionKey_WorksByWord(const Key: Word; const Expected: TEditorKeyAction);
+
+    [Test]
+    procedure Resolve_MacOSShiftOptionRight_ExtendsByWord;
+
+    [Test]
+    procedure Resolve_MacOSCtrlLeft_ActsAsCmd;
+
+    [Test]
+    procedure Resolve_MacOSOptionLetter_IsLeftToTheCharacterPath;
+
+    [Test]
+    procedure Resolve_MacOSOptionCmdLetter_IsNotHandled;
+
+    [Test]
+    [TestCase('Left', '37,MoveLeft')]
+    [TestCase('Home', '36,MoveLineStart')]
+    [TestCase('Backspace', '8,DeleteBack')]
+    procedure Resolve_MacOSPlainKey_ActsAsOnWindows(const Key: Word; const Expected: TEditorKeyAction);
+  end;
+
+  [TestFixture]
+  TMarkdownKeyConventionTests = class
+  public
+    [Test]
+    procedure Native_OnWindows_ReturnsWindows;
+
+    [Test]
+    procedure IsCommandHeld_CtrlOrCmd_ReturnsTrue;
+
+    [Test]
+    procedure IsCommandHeld_ShiftOrAlt_ReturnsFalse;
+
+    [Test]
+    procedure CommandShortCut_Windows_AddsCtrl;
+
+    [Test]
+    procedure CommandShortCut_MacOS_AddsCmd;
   end;
 
   [TestFixture]
@@ -99,12 +194,21 @@ type
 implementation
 
 uses
-  System.Classes,
   System.UITypes;
+
+class function TMarkdownEditorKeymapTests.ResolveOnWindows(const Key: Word; const Shift: TShiftState): TEditorKeyStroke;
+begin
+  Result := TMarkdownEditorKeymap.Resolve(Key, Shift, TMarkdownKeyConvention.Windows);
+end;
+
+class function TMarkdownEditorKeymapTests.ResolveOnMacOS(const Key: Word; const Shift: TShiftState): TEditorKeyStroke;
+begin
+  Result := TMarkdownEditorKeymap.Resolve(Key, Shift, TMarkdownKeyConvention.MacOS);
+end;
 
 procedure TMarkdownEditorKeymapTests.Resolve_PlainLeftArrow_ReturnsMoveLeft;
 begin
-  const Stroke = TMarkdownEditorKeymap.Resolve(vkLeft, []);
+  const Stroke = ResolveOnWindows(vkLeft, []);
 
   Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.MoveLeft, Stroke.Action);
   Assert.IsFalse(Stroke.Extend);
@@ -112,7 +216,7 @@ end;
 
 procedure TMarkdownEditorKeymapTests.Resolve_ShiftRightArrow_ReturnsMoveRightWithExtend;
 begin
-  const Stroke = TMarkdownEditorKeymap.Resolve(vkRight, [ssShift]);
+  const Stroke = ResolveOnWindows(vkRight, [ssShift]);
 
   Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.MoveRight, Stroke.Action);
   Assert.IsTrue(Stroke.Extend);
@@ -120,81 +224,198 @@ end;
 
 procedure TMarkdownEditorKeymapTests.Resolve_CtrlArrows_ReturnsMoveWordActions;
 begin
-  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.MoveWordLeft, TMarkdownEditorKeymap.Resolve(vkLeft, [ssCtrl]).Action);
-  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.MoveWordRight, TMarkdownEditorKeymap.Resolve(vkRight, [ssCtrl]).Action);
+  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.MoveWordLeft, ResolveOnWindows(vkLeft, [ssCtrl]).Action);
+  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.MoveWordRight, ResolveOnWindows(vkRight, [ssCtrl]).Action);
 end;
 
 procedure TMarkdownEditorKeymapTests.Resolve_CtrlBackspace_ReturnsDeleteWordLeft;
 begin
-  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.DeleteWordLeft, TMarkdownEditorKeymap.Resolve(vkBack, [ssCtrl]).Action);
+  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.DeleteWordLeft, ResolveOnWindows(vkBack, [ssCtrl]).Action);
 end;
 
 procedure TMarkdownEditorKeymapTests.Resolve_CtrlDelete_ReturnsDeleteWordRight;
 begin
-  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.DeleteWordRight, TMarkdownEditorKeymap.Resolve(vkDelete, [ssCtrl]).Action);
+  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.DeleteWordRight, ResolveOnWindows(vkDelete, [ssCtrl]).Action);
 end;
 
 procedure TMarkdownEditorKeymapTests.Resolve_PlainTab_ReturnsIndent;
 begin
-  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.Indent, TMarkdownEditorKeymap.Resolve(vkTab, []).Action);
+  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.Indent, ResolveOnWindows(vkTab, []).Action);
 end;
 
 procedure TMarkdownEditorKeymapTests.Resolve_ShiftTab_ReturnsOutdent;
 begin
-  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.Outdent, TMarkdownEditorKeymap.Resolve(vkTab, [ssShift]).Action);
+  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.Outdent, ResolveOnWindows(vkTab, [ssShift]).Action);
 end;
 
 procedure TMarkdownEditorKeymapTests.Resolve_CtrlZVariants_ReturnsUndoOrRedo;
 begin
-  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.Undo, TMarkdownEditorKeymap.Resolve(vkZ, [ssCtrl]).Action);
-  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.Redo, TMarkdownEditorKeymap.Resolve(vkZ, [ssCtrl, ssShift]).Action);
+  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.Undo, ResolveOnWindows(vkZ, [ssCtrl]).Action);
+  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.Redo, ResolveOnWindows(vkZ, [ssCtrl, ssShift]).Action);
 end;
 
 procedure TMarkdownEditorKeymapTests.Resolve_CtrlY_ReturnsRedo;
 begin
-  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.Redo, TMarkdownEditorKeymap.Resolve(vkY, [ssCtrl]).Action);
+  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.Redo, ResolveOnWindows(vkY, [ssCtrl]).Action);
 end;
 
 procedure TMarkdownEditorKeymapTests.Resolve_CtrlZoomKey_ReturnsZoomAction(const Key: Word;
   const Expected: TEditorKeyAction);
 begin
-  const Actual = TMarkdownEditorKeymap.Resolve(Key, [ssCtrl]).Action;
+  const Actual = ResolveOnWindows(Key, [ssCtrl]).Action;
 
   Assert.AreEqual<TEditorKeyAction>(Expected, Actual);
 end;
 
 procedure TMarkdownEditorKeymapTests.Resolve_ShiftInsert_ReturnsPaste;
 begin
-  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.Paste, TMarkdownEditorKeymap.Resolve(vkInsert, [ssShift]).Action);
+  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.Paste, ResolveOnWindows(vkInsert, [ssShift]).Action);
 end;
 
 procedure TMarkdownEditorKeymapTests.Resolve_CtrlInsert_ReturnsCopy;
 begin
-  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.Copy, TMarkdownEditorKeymap.Resolve(vkInsert, [ssCtrl]).Action);
+  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.Copy, ResolveOnWindows(vkInsert, [ssCtrl]).Action);
 end;
 
 procedure TMarkdownEditorKeymapTests.Resolve_ShiftDelete_ReturnsCut;
 begin
-  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.Cut, TMarkdownEditorKeymap.Resolve(vkDelete, [ssShift]).Action);
+  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.Cut, ResolveOnWindows(vkDelete, [ssShift]).Action);
 end;
 
 procedure TMarkdownEditorKeymapTests.Resolve_CtrlAltLetter_IsNotHandled;
 begin
   // AltGr reaches the control as Ctrl+Alt; claiming it would eat the character
   // the layout puts behind that combination.
-  const Stroke = TMarkdownEditorKeymap.Resolve(vkB, [ssCtrl, ssAlt]);
+  const Stroke = ResolveOnWindows(vkB, [ssCtrl, ssAlt]);
 
   Assert.IsFalse(Stroke.Handled);
 end;
 
 procedure TMarkdownEditorKeymapTests.Resolve_PlainAltArrow_IsNotHandled;
 begin
-  Assert.IsFalse(TMarkdownEditorKeymap.Resolve(vkLeft, [ssAlt]).Handled);
+  Assert.IsFalse(ResolveOnWindows(vkLeft, [ssAlt]).Handled);
 end;
 
 procedure TMarkdownEditorKeymapTests.Resolve_UnmappedKey_IsNotHandled;
 begin
-  Assert.IsFalse(TMarkdownEditorKeymap.Resolve(vkF5, []).Handled);
+  Assert.IsFalse(ResolveOnWindows(vkF5, []).Handled);
+end;
+
+procedure TMarkdownEditorKeymapTests.Resolve_WindowsCmdKey_ActsAsCtrl(const Key: Word;
+  const Expected: TEditorKeyAction);
+begin
+  const Actual = ResolveOnWindows(Key, [ssCommand]).Action;
+
+  Assert.AreEqual<TEditorKeyAction>(Expected, Actual);
+end;
+
+procedure TMarkdownEditorKeymapTests.Resolve_MacOSCmdKey_ActsAsCtrlOnWindows(const Key: Word;
+  const Expected: TEditorKeyAction);
+begin
+  const Actual = ResolveOnMacOS(Key, [ssCommand]).Action;
+
+  Assert.AreEqual<TEditorKeyAction>(Expected, Actual);
+end;
+
+procedure TMarkdownEditorKeymapTests.Resolve_MacOSShiftCmdZ_ReturnsRedo;
+begin
+  const Actual = ResolveOnMacOS(vkZ, [ssCommand, ssShift]).Action;
+
+  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.Redo, Actual);
+end;
+
+procedure TMarkdownEditorKeymapTests.Resolve_MacOSCmdArrowOrBackspace_ReachesLineOrDocument(const Key: Word;
+  const Expected: TEditorKeyAction);
+begin
+  const Actual = ResolveOnMacOS(Key, [ssCommand]).Action;
+
+  Assert.AreEqual<TEditorKeyAction>(Expected, Actual);
+end;
+
+procedure TMarkdownEditorKeymapTests.Resolve_MacOSShiftCmdLeft_ExtendsToLineStart;
+begin
+  const Stroke = ResolveOnMacOS(vkLeft, [ssCommand, ssShift]);
+
+  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.MoveLineStart, Stroke.Action);
+  Assert.IsTrue(Stroke.Extend);
+end;
+
+procedure TMarkdownEditorKeymapTests.Resolve_MacOSOptionKey_WorksByWord(const Key: Word;
+  const Expected: TEditorKeyAction);
+begin
+  const Actual = ResolveOnMacOS(Key, [ssAlt]).Action;
+
+  Assert.AreEqual<TEditorKeyAction>(Expected, Actual);
+end;
+
+procedure TMarkdownEditorKeymapTests.Resolve_MacOSShiftOptionRight_ExtendsByWord;
+begin
+  const Stroke = ResolveOnMacOS(vkRight, [ssAlt, ssShift]);
+
+  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.MoveWordRight, Stroke.Action);
+  Assert.IsTrue(Stroke.Extend);
+end;
+
+procedure TMarkdownEditorKeymapTests.Resolve_MacOSCtrlLeft_ActsAsCmd;
+begin
+  const Actual = ResolveOnMacOS(vkLeft, [ssCtrl]).Action;
+
+  Assert.AreEqual<TEditorKeyAction>(TEditorKeyAction.MoveLineStart, Actual);
+end;
+
+procedure TMarkdownEditorKeymapTests.Resolve_MacOSOptionLetter_IsLeftToTheCharacterPath;
+begin
+  // Option+B types a character on a Mac keyboard.
+  Assert.IsFalse(ResolveOnMacOS(vkB, [ssAlt]).Handled);
+end;
+
+procedure TMarkdownEditorKeymapTests.Resolve_MacOSOptionCmdLetter_IsNotHandled;
+begin
+  Assert.IsFalse(ResolveOnMacOS(vkB, [ssAlt, ssCommand]).Handled);
+end;
+
+procedure TMarkdownEditorKeymapTests.Resolve_MacOSPlainKey_ActsAsOnWindows(const Key: Word;
+  const Expected: TEditorKeyAction);
+begin
+  const Actual = ResolveOnMacOS(Key, []).Action;
+
+  Assert.AreEqual<TEditorKeyAction>(Expected, Actual);
+end;
+
+procedure TMarkdownKeyConventionTests.Native_OnWindows_ReturnsWindows;
+begin
+  Assert.AreEqual<TMarkdownKeyConvention>(TMarkdownKeyConvention.Windows, TMarkdownKeyConvention.Native);
+end;
+
+procedure TMarkdownKeyConventionTests.IsCommandHeld_CtrlOrCmd_ReturnsTrue;
+begin
+  Assert.IsTrue(TMarkdownKeyConvention.IsCommandHeld([ssCtrl]));
+  Assert.IsTrue(TMarkdownKeyConvention.IsCommandHeld([ssCommand]));
+  Assert.IsTrue(TMarkdownKeyConvention.IsCommandHeld([ssCommand, ssShift]));
+end;
+
+procedure TMarkdownKeyConventionTests.IsCommandHeld_ShiftOrAlt_ReturnsFalse;
+begin
+  Assert.IsFalse(TMarkdownKeyConvention.IsCommandHeld([]));
+  Assert.IsFalse(TMarkdownKeyConvention.IsCommandHeld([ssShift, ssAlt]));
+end;
+
+procedure TMarkdownKeyConventionTests.CommandShortCut_Windows_AddsCtrl;
+begin
+  const Expected = (scCtrl or vkC);
+
+  const Actual = TMarkdownKeyConvention.Windows.CommandShortCut(vkC);
+
+  Assert.AreEqual(Integer(Expected), Integer(Actual));
+end;
+
+procedure TMarkdownKeyConventionTests.CommandShortCut_MacOS_AddsCmd;
+begin
+  const Expected = (scCommand or vkC);
+
+  const Actual = TMarkdownKeyConvention.MacOS.CommandShortCut(vkC);
+
+  Assert.AreEqual(Integer(Expected), Integer(Actual));
 end;
 
 procedure TMarkdownEditorKeyDispatchTests.Setup;

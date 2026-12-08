@@ -7,12 +7,14 @@ unit Markdown4D.Editor.Keys;
 
 // The editor keymap, shared by every framework. Virtual key codes are identical
 // across the VCL (VK_*) and FMX (vk*) constants, so one table serves both and a
-// third host would inherit the same bindings for free.
+// third host would inherit the same bindings for free. The host passes the key
+// convention of its platform, so the macOS bindings are tested on Windows too.
 
 interface
 
 uses
   System.Classes,
+  Markdown4D.Layout.KeyConvention,
   Markdown4D.Editor.Model;
 
 type
@@ -24,7 +26,7 @@ type
     MoveDocumentStart, MoveDocumentEnd,
     MovePageUp, MovePageDown,
     DeleteBack, DeleteForward,
-    DeleteWordLeft, DeleteWordRight,
+    DeleteWordLeft, DeleteWordRight, DeleteToLineStart,
     InsertLineBreak, Indent, Outdent,
     SelectAll, Copy, Cut, Paste, Undo, Redo,
     Bold, Italic, Link,
@@ -41,11 +43,16 @@ type
 
   TMarkdownEditorKeymap = record
   strict private
+    class function ResolveWindows(const Key: Word; const Shift: TShiftState): TEditorKeyStroke; static;
+    class function ResolveMacOS(const Key: Word; const Shift: TShiftState): TEditorKeyStroke; static;
+    class function ResolveCommand(const Key: Word; const Extend: Boolean): TEditorKeyStroke; static;
+    class function ResolveOption(const Key: Word; const Extend: Boolean): TEditorKeyStroke; static;
     class function ResolveControl(const Key: Word; const Extend: Boolean): TEditorKeyStroke; static;
     class function ResolvePlain(const Key: Word; const Extend: Boolean): TEditorKeyStroke; static;
     class function ZoomActionOf(const Key: Word): TEditorKeyAction; static;
   public
-    class function Resolve(const Key: Word; const Shift: TShiftState): TEditorKeyStroke; static;
+    class function Resolve(const Key: Word; const Shift: TShiftState;
+                           const Convention: TMarkdownKeyConvention): TEditorKeyStroke; static;
   end;
 
   // Everything a keystroke can do to the text alone. What is left over needs the
@@ -60,6 +67,7 @@ implementation
 
 uses
   System.UITypes,
+  Markdown4D.Defines,
   Markdown4D.Editor.Actions,
   Markdown4D.Layout.Zoom;
 
@@ -74,7 +82,18 @@ begin
   Result := Action <> TEditorKeyAction.None;
 end;
 
-class function TMarkdownEditorKeymap.Resolve(const Key: Word; const Shift: TShiftState): TEditorKeyStroke;
+class function TMarkdownEditorKeymap.Resolve(const Key: Word; const Shift: TShiftState;
+  const Convention: TMarkdownKeyConvention): TEditorKeyStroke;
+begin
+  case Convention of
+    TMarkdownKeyConvention.Windows : Result := ResolveWindows(Key, Shift);
+    TMarkdownKeyConvention.MacOS   : Result := ResolveMacOS(Key, Shift);
+  else
+    raise EMarkdownError.CreateFmt(UnhandledKeyConventionMessage, [Ord(Convention)]);
+  end;
+end;
+
+class function TMarkdownEditorKeymap.ResolveWindows(const Key: Word; const Shift: TShiftState): TEditorKeyStroke;
 begin
   const Extend = ssShift in Shift;
 
@@ -86,13 +105,86 @@ begin
     Exit;
   end;
 
-  if ssCtrl in Shift then
+  if TMarkdownKeyConvention.IsCommandHeld(Shift) then
   begin
     Result := ResolveControl(Key, Extend);
     Exit;
   end;
 
   Result := ResolvePlain(Key, Extend);
+end;
+
+class function TMarkdownEditorKeymap.ResolveMacOS(const Key: Word; const Shift: TShiftState): TEditorKeyStroke;
+begin
+  const Extend = ssShift in Shift;
+  const IsCommandHeld = TMarkdownKeyConvention.IsCommandHeld(Shift);
+  const IsOptionHeld = (ssAlt in Shift);
+
+  // Option with Cmd belongs to the host's menus.
+  if IsOptionHeld and IsCommandHeld then
+  begin
+    Result := TEditorKeyStroke.Create(TEditorKeyAction.None, False);
+    Exit;
+  end;
+
+  if IsOptionHeld then
+  begin
+    Result := ResolveOption(Key, Extend);
+    Exit;
+  end;
+
+  if IsCommandHeld then
+  begin
+    Result := ResolveCommand(Key, Extend);
+    Exit;
+  end;
+
+  Result := ResolvePlain(Key, Extend);
+end;
+
+// Cmd does what Ctrl does on Windows, except on the arrows and Delete, where it
+// reaches for the line and the document.
+class function TMarkdownEditorKeymap.ResolveCommand(const Key: Word; const Extend: Boolean): TEditorKeyStroke;
+begin
+  var Action: TEditorKeyAction;
+
+  case Key of
+    vkLeft:
+      Action := TEditorKeyAction.MoveLineStart;
+    vkRight:
+      Action := TEditorKeyAction.MoveLineEnd;
+    vkUp:
+      Action := TEditorKeyAction.MoveDocumentStart;
+    vkDown:
+      Action := TEditorKeyAction.MoveDocumentEnd;
+    vkBack:
+      Action := TEditorKeyAction.DeleteToLineStart;
+  else
+    Result := ResolveControl(Key, Extend);
+    Exit;
+  end;
+
+  Result := TEditorKeyStroke.Create(Action, Extend);
+end;
+
+// Option with a letter types a character on macOS, so only the arrows and the
+// Delete keys are claimed.
+class function TMarkdownEditorKeymap.ResolveOption(const Key: Word; const Extend: Boolean): TEditorKeyStroke;
+begin
+  var Action := TEditorKeyAction.None;
+
+  case Key of
+    vkLeft:
+      Action := TEditorKeyAction.MoveWordLeft;
+    vkRight:
+      Action := TEditorKeyAction.MoveWordRight;
+    vkBack:
+      Action := TEditorKeyAction.DeleteWordLeft;
+    vkDelete:
+      Action := TEditorKeyAction.DeleteWordRight;
+  end;
+
+  Result := TEditorKeyStroke.Create(Action, Extend);
 end;
 
 class function TMarkdownEditorKeymap.ResolveControl(const Key: Word; const Extend: Boolean): TEditorKeyStroke;

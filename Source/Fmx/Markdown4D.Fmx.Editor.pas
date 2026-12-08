@@ -52,6 +52,7 @@ uses
   Markdown4D.Editor.PreviewPacer,
   Markdown4D.Layout.ResizePacer,
   Markdown4D.Layout.Zoom,
+  Markdown4D.Layout.KeyConvention,
   Markdown4D.Layout.Pointer,
   Markdown4D.Viewer.ScrollBar,
   Markdown4D.Fmx.Painter,
@@ -100,6 +101,7 @@ type
       FMeasurePainterLifetime: IPainter;
       FScrollOffset: Single;
       FIndentWidth: Integer;
+      FKeyConvention: TMarkdownKeyConvention;
       FShowLineNumbers: Boolean;
       FSelecting: Boolean;
       FDraggingScrollBar: Boolean;
@@ -233,6 +235,7 @@ type
     procedure RestartCaretBlink;
     procedure MoveVertical(const RowDelta: Integer; const Extend: Boolean);
     procedure SetCaretTo(const Offset: Integer; const Extend: Boolean);
+    procedure DeleteToLineStart;
     function HandleKey(const Key: Word; const Shift: TShiftState): Boolean;
     function ApplyKeyStroke(const Stroke: TEditorKeyStroke): Boolean;
     function GetText: string;
@@ -328,6 +331,10 @@ type
     property SelectedText: string read GetSelectedText;
     property IsAutoScrolling: Boolean read GetIsAutoScrolling;
     property Theme: TMarkdownTheme read FTheme write SetTheme;
+    // The keys the editor answers to and its menu shows, set to the platform's
+    // own at creation: Cmd and Option on macOS, Ctrl elsewhere. Cmd works as
+    // Ctrl does under either.
+    property KeyConvention: TMarkdownKeyConvention read FKeyConvention write FKeyConvention;
 
   published
     property Text: string read GetText write SetText stored IsTextStored;
@@ -420,6 +427,7 @@ begin
   FMatches := TMarkdownEditorHighlights.Create;
   FSyncScroll := True;
   FIndentWidth := DefaultIndentWidth;
+  FKeyConvention := TMarkdownKeyConvention.Native;
 
   FMeasureBitmap := TBitmap.Create(1, 1);
   FMeasurePainter := TMarkdownFmxPainter.Create(FMeasureBitmap.Canvas);
@@ -1404,7 +1412,7 @@ begin
 
   FContextMenu.Clear;
 
-  for var Item in TMarkdownEditorContextMenu.Build(FModel, CanPaste) do
+  for var Item in TMarkdownEditorContextMenu.Build(FModel, CanPaste, FKeyConvention) do
   begin
     var Entry := TMenuItem.Create(FContextMenu);
     Entry.Parent := FContextMenu;
@@ -1804,6 +1812,20 @@ begin
     FModel.CaretPosition := Offset;
 end;
 
+// Cmd+Delete on macOS takes everything left of the caret on its line on screen.
+// At the start of that line it joins the line above, as Delete alone does.
+procedure TMarkdownEditor.DeleteToLineStart;
+begin
+  const Caret = FModel.CaretPosition;
+  const RowIndex = RowIndexOfOffset(Caret);
+  const LineStart = FRows[RowIndex].StartOffset;
+  const HasTextBeforeCaret = ((not FModel.HasSelection) and (LineStart < Caret));
+  if HasTextBeforeCaret then
+    FModel.SetSelection(LineStart, Caret - LineStart);
+
+  FModel.DeleteBackward;
+end;
+
 procedure TMarkdownEditor.Resize;
 begin
   inherited Resize;
@@ -2154,7 +2176,8 @@ begin
     Exit;
   end;
 
-  if ssCtrl in Shift then
+  // macOS keeps Ctrl+scroll for its own screen zoom, so Cmd zooms there.
+  if TMarkdownKeyConvention.IsCommandHeld(Shift) then
   begin
     if WheelDelta > 0 then
       ZoomIn
@@ -2217,7 +2240,7 @@ end;
 
 function TMarkdownEditor.HandleKey(const Key: Word; const Shift: TShiftState): Boolean;
 begin
-  Result := ApplyKeyStroke(TMarkdownEditorKeymap.Resolve(Key, Shift));
+  Result := ApplyKeyStroke(TMarkdownEditorKeymap.Resolve(Key, Shift, FKeyConvention));
 
   if Result then
     RefreshAfterEdit;
@@ -2267,6 +2290,8 @@ begin
         FModel.BreakUndoCoalescing;
         SetCaretTo(FRows[RowIndexOfOffset(Caret)].EndOffset, Extend);
       end;
+    TEditorKeyAction.DeleteToLineStart:
+      DeleteToLineStart;
     TEditorKeyAction.Copy:
       CopyToClipboard;
     TEditorKeyAction.Cut:

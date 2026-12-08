@@ -13,6 +13,7 @@ interface
 
 uses
   System.Classes,
+  Markdown4D.Layout.KeyConvention,
   Markdown4D.Editor.Model;
 
 type
@@ -31,8 +32,12 @@ type
   end;
 
   TMarkdownEditorContextMenu = record
-    class function Build(const Model: TMarkdownEditorModel;
-      const ClipboardHasText: Boolean): TArray<TEditorContextItem>; static;
+  strict private
+    class function RedoShortCut(const Convention: TMarkdownKeyConvention): TShortCut; static;
+  public
+    // Convention picks the shortcuts the entries show: Ctrl on Windows, Cmd on macOS.
+    class function Build(const Model: TMarkdownEditorModel; const ClipboardHasText: Boolean;
+                         const Convention: TMarkdownKeyConvention): TArray<TEditorContextItem>; static;
     // Runs the entries that only touch the text. Clipboard entries return False
     // because they need the host's clipboard.
     class function Execute(const Model: TMarkdownEditorModel;
@@ -43,16 +48,11 @@ implementation
 
 uses
   System.UITypes,
+  Markdown4D.Defines,
   Markdown4D.Consts;
 
 const
-  UndoShortCut = scCtrl or vkZ;
-  RedoShortCut = scCtrl or vkY;
-  CutShortCut = scCtrl or vkX;
-  CopyShortCut = scCtrl or vkC;
-  PasteShortCut = scCtrl or vkV;
   DeleteShortCut = vkDelete;
-  SelectAllShortCut = scCtrl or vkA;
 
 class function TEditorContextItem.Create(const Command: TEditorContextCommand; const Caption: string;
   const Enabled, StartsGroup: Boolean; const ShortCut: TShortCut): TEditorContextItem;
@@ -64,23 +64,39 @@ begin
   Result.ShortCut := ShortCut;
 end;
 
-class function TMarkdownEditorContextMenu.Build(const Model: TMarkdownEditorModel;
-  const ClipboardHasText: Boolean): TArray<TEditorContextItem>;
+class function TMarkdownEditorContextMenu.Build(const Model: TMarkdownEditorModel; const ClipboardHasText: Boolean;
+  const Convention: TMarkdownKeyConvention): TArray<TEditorContextItem>;
 begin
   const HasSelection = Model.HasSelection;
   const HasText = Length(Model.Text) > 0;
 
   Result := [
-    TEditorContextItem.Create(TEditorContextCommand.Undo, UndoMenuCaption, Model.CanUndo, False, UndoShortCut),
-    TEditorContextItem.Create(TEditorContextCommand.Redo, RedoMenuCaption, Model.CanRedo, False, RedoShortCut),
-    TEditorContextItem.Create(TEditorContextCommand.Cut, CutMenuCaption, HasSelection, True, CutShortCut),
-    TEditorContextItem.Create(TEditorContextCommand.Copy, CopyMenuCaption, HasSelection, False, CopyShortCut),
+    TEditorContextItem.Create(TEditorContextCommand.Undo, UndoMenuCaption, Model.CanUndo, False,
+      Convention.CommandShortCut(vkZ)),
+    TEditorContextItem.Create(TEditorContextCommand.Redo, RedoMenuCaption, Model.CanRedo, False,
+      RedoShortCut(Convention)),
+    TEditorContextItem.Create(TEditorContextCommand.Cut, CutMenuCaption, HasSelection, True,
+      Convention.CommandShortCut(vkX)),
+    TEditorContextItem.Create(TEditorContextCommand.Copy, CopyMenuCaption, HasSelection, False,
+      Convention.CommandShortCut(vkC)),
     TEditorContextItem.Create(TEditorContextCommand.Paste, PasteMenuCaption, ClipboardHasText, False,
-      PasteShortCut),
+      Convention.CommandShortCut(vkV)),
     TEditorContextItem.Create(TEditorContextCommand.DeleteSelection, DeleteMenuCaption, HasSelection, False,
       DeleteShortCut),
-    TEditorContextItem.Create(TEditorContextCommand.SelectAll, SelectAllMenuCaption, HasText, True, SelectAllShortCut)
+    TEditorContextItem.Create(TEditorContextCommand.SelectAll, SelectAllMenuCaption, HasText, True,
+      Convention.CommandShortCut(vkA))
   ];
+end;
+
+// macOS programs show Shift+Cmd+Z for Redo; Windows programs show Ctrl+Y.
+class function TMarkdownEditorContextMenu.RedoShortCut(const Convention: TMarkdownKeyConvention): TShortCut;
+begin
+  case Convention of
+    TMarkdownKeyConvention.Windows : Result := Convention.CommandShortCut(vkY);
+    TMarkdownKeyConvention.MacOS   : Result := Convention.CommandShortCut(vkZ) or scShift;
+  else
+    raise EMarkdownError.CreateFmt(UnhandledKeyConventionMessage, [Ord(Convention)]);
+  end;
 end;
 
 class function TMarkdownEditorContextMenu.Execute(const Model: TMarkdownEditorModel;

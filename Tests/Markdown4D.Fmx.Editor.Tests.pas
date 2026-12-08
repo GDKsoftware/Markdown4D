@@ -9,6 +9,7 @@ uses
   System.UITypes,
   DUnitX.TestFramework,
   Markdown4D.Editor.Model,
+  Markdown4D.Layout.KeyConvention,
   Markdown4D.Fmx.Viewer,
   Markdown4D.Fmx.Editor,
   Markdown4D.Tests.FmxClipboard,
@@ -44,6 +45,8 @@ type
       PaintHeight = 60;
       MouseText = 'Hello world'#10'second';
       WordPairText = 'foo bar';
+      TwoLineText = 'line one'#10'line two';
+      SecondLineStart = 9;
       DeleteKeyChar = #127;
       FarRight = 100000;
       FarDown = 100000;
@@ -88,6 +91,9 @@ type
   public
     [Test]
     procedure CtrlWheel_Up_ZoomsInOneLevel;
+
+    [Test]
+    procedure MacOSCmdWheel_Up_ZoomsInOneLevel;
 
     [Test]
     [TestCase('MainKeyboard', '187')]
@@ -218,6 +224,36 @@ type
 
     [Test]
     procedure CtrlBackspace_DeletesWordBeforeCaret;
+
+    [Test]
+    procedure KeyConvention_OnWindows_IsWindows;
+
+    [Test]
+    procedure CmdA_OnWindows_SelectsAllText;
+
+    [Test]
+    procedure MacOSCmdLeftAndRight_MoveToLineBounds;
+
+    [Test]
+    procedure MacOSCmdUpAndDown_MoveToDocumentBounds;
+
+    [Test]
+    procedure MacOSOptionLeft_MovesWordLeft;
+
+    [Test]
+    procedure MacOSOptionBackspace_DeletesWordBeforeCaret;
+
+    [Test]
+    procedure MacOSCmdBackspace_DeletesToLineStart;
+
+    [Test]
+    procedure MacOSCmdBackspaceAtLineStart_JoinsTheLineAbove;
+
+    [Test]
+    procedure MacOSCmdBackspaceWithSelection_DeletesTheSelection;
+
+    [Test]
+    procedure MacOSShiftCmdZ_Redoes;
 
     [Test]
     procedure CtrlDelete_DeletesWordAfterCaret;
@@ -1029,6 +1065,167 @@ begin
     Editor.CaretPosition := Length(WordPairText);
     Editor.SimulateKeyDown(vkBack, DeleteKeyChar, [ssCtrl]);
     Assert.AreEqual('foo ', Editor.Text);
+  finally
+    Editor.Free;
+  end;
+end;
+
+procedure TMarkdownFmxEditorTests.KeyConvention_OnWindows_IsWindows;
+begin
+  const Editor = TTestableFmxEditor.Create(nil);
+  try
+    Assert.AreEqual<TMarkdownKeyConvention>(TMarkdownKeyConvention.Windows, Editor.KeyConvention);
+  finally
+    Editor.Free;
+  end;
+end;
+
+procedure TMarkdownFmxEditorTests.CmdA_OnWindows_SelectsAllText;
+begin
+  const Editor = TTestableFmxEditor.Create(nil);
+  try
+    Editor.Text := 'select me';
+
+    Editor.SimulateKeyDown(vkA, #0, [ssCommand]);
+
+    Assert.AreEqual('select me', Editor.SelectedText);
+  finally
+    Editor.Free;
+  end;
+end;
+
+procedure TMarkdownFmxEditorTests.MacOSCmdLeftAndRight_MoveToLineBounds;
+begin
+  const Editor = TTestableFmxEditor.Create(nil);
+  try
+    Editor.KeyConvention := TMarkdownKeyConvention.MacOS;
+    Editor.Text := TwoLineText;
+    Editor.CaretPosition := SecondLineStart + 2;
+
+    Editor.SimulateKeyDown(vkLeft, #0, [ssCommand]);
+    Assert.AreEqual(SecondLineStart, Editor.CaretPosition);
+
+    Editor.SimulateKeyDown(vkRight, #0, [ssCommand]);
+    Assert.AreEqual(Length(TwoLineText), Editor.CaretPosition);
+  finally
+    Editor.Free;
+  end;
+end;
+
+procedure TMarkdownFmxEditorTests.MacOSCmdUpAndDown_MoveToDocumentBounds;
+begin
+  const Editor = TTestableFmxEditor.Create(nil);
+  try
+    Editor.KeyConvention := TMarkdownKeyConvention.MacOS;
+    Editor.Text := TwoLineText;
+    Editor.CaretPosition := 3;
+
+    Editor.SimulateKeyDown(vkDown, #0, [ssCommand]);
+    Assert.AreEqual(Length(TwoLineText), Editor.CaretPosition);
+
+    Editor.SimulateKeyDown(vkUp, #0, [ssCommand]);
+    Assert.AreEqual(0, Editor.CaretPosition);
+  finally
+    Editor.Free;
+  end;
+end;
+
+procedure TMarkdownFmxEditorTests.MacOSOptionLeft_MovesWordLeft;
+begin
+  const Editor = TTestableFmxEditor.Create(nil);
+  try
+    Editor.KeyConvention := TMarkdownKeyConvention.MacOS;
+    Editor.Text := WordPairText;
+    Editor.CaretPosition := Length(WordPairText);
+
+    Editor.SimulateKeyDown(vkLeft, #0, [ssAlt]);
+
+    Assert.AreEqual(4, Editor.CaretPosition);
+  finally
+    Editor.Free;
+  end;
+end;
+
+procedure TMarkdownFmxEditorTests.MacOSOptionBackspace_DeletesWordBeforeCaret;
+begin
+  const Editor = TTestableFmxEditor.Create(nil);
+  try
+    Editor.KeyConvention := TMarkdownKeyConvention.MacOS;
+    Editor.Text := WordPairText;
+    Editor.CaretPosition := Length(WordPairText);
+
+    Editor.SimulateKeyDown(vkBack, DeleteKeyChar, [ssAlt]);
+
+    Assert.AreEqual('foo ', Editor.Text);
+  finally
+    Editor.Free;
+  end;
+end;
+
+procedure TMarkdownFmxEditorTests.MacOSCmdBackspace_DeletesToLineStart;
+begin
+  const Editor = TTestableFmxEditor.Create(nil);
+  try
+    Editor.KeyConvention := TMarkdownKeyConvention.MacOS;
+    Editor.Text := TwoLineText;
+    Editor.CaretPosition := SecondLineStart + 5;
+
+    Editor.SimulateKeyDown(vkBack, DeleteKeyChar, [ssCommand]);
+
+    Assert.AreEqual('line one'#10'two', Editor.Text);
+    Assert.AreEqual(SecondLineStart, Editor.CaretPosition);
+  finally
+    Editor.Free;
+  end;
+end;
+
+procedure TMarkdownFmxEditorTests.MacOSCmdBackspaceAtLineStart_JoinsTheLineAbove;
+begin
+  const Editor = TTestableFmxEditor.Create(nil);
+  try
+    Editor.KeyConvention := TMarkdownKeyConvention.MacOS;
+    Editor.Text := TwoLineText;
+    Editor.CaretPosition := SecondLineStart;
+
+    Editor.SimulateKeyDown(vkBack, DeleteKeyChar, [ssCommand]);
+
+    Assert.AreEqual('line oneline two', Editor.Text);
+  finally
+    Editor.Free;
+  end;
+end;
+
+procedure TMarkdownFmxEditorTests.MacOSCmdBackspaceWithSelection_DeletesTheSelection;
+begin
+  const Editor = TTestableFmxEditor.Create(nil);
+  try
+    Editor.KeyConvention := TMarkdownKeyConvention.MacOS;
+    Editor.Text := TwoLineText;
+    Editor.SelectRange(SecondLineStart + 5, 3);
+
+    Editor.SimulateKeyDown(vkBack, DeleteKeyChar, [ssCommand]);
+
+    Assert.AreEqual('line one'#10'line ', Editor.Text);
+  finally
+    Editor.Free;
+  end;
+end;
+
+procedure TMarkdownFmxEditorTests.MacOSShiftCmdZ_Redoes;
+begin
+  const Editor = TTestableFmxEditor.Create(nil);
+  try
+    Editor.KeyConvention := TMarkdownKeyConvention.MacOS;
+    Editor.Text := 'abc';
+    Editor.SimulateKeyDown(vkB, #0, [ssCommand]);
+    const AfterBold = Editor.Text;
+    Assert.AreNotEqual('abc', AfterBold);
+    Editor.SimulateKeyDown(vkZ, #0, [ssCommand]);
+    Assert.AreEqual('abc', Editor.Text);
+
+    Editor.SimulateKeyDown(vkZ, #0, [ssCommand, ssShift]);
+
+    Assert.AreEqual(AfterBold, Editor.Text);
   finally
     Editor.Free;
   end;
@@ -1901,6 +2098,21 @@ end;
 procedure TMarkdownFmxEditorTests.RecordZoomChange(Sender: TObject);
 begin
   Inc(FZoomChangeCount);
+end;
+
+procedure TMarkdownFmxEditorTests.MacOSCmdWheel_Up_ZoomsInOneLevel;
+begin
+  const Editor = NewOverflowingEditor;
+  try
+    Editor.KeyConvention := TMarkdownKeyConvention.MacOS;
+
+    const Handled = Editor.SimulateWheel(120, [ssCommand]);
+
+    Assert.IsTrue(Handled);
+    Assert.AreEqual(110, Editor.Zoom);
+  finally
+    Editor.Free;
+  end;
 end;
 
 procedure TMarkdownFmxEditorTests.CtrlWheel_Up_ZoomsInOneLevel;

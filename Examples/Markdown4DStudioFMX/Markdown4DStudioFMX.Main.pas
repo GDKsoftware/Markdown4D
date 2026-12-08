@@ -344,6 +344,7 @@ uses
   Markdown4DStudio.SingleInstance,
   Markdown4D,
   Markdown4D.Defines,
+  Markdown4D.Layout.KeyConvention,
   Markdown4D.Ast.Interfaces,
   Markdown4DStudio.Text,
   Markdown4DStudio.Outline,
@@ -829,7 +830,7 @@ begin
     Exit;
   end;
 
-  const WantsShortcut = (ssCtrl in Shift);
+  const WantsShortcut = TMarkdownKeyConvention.IsCommandHeld(Shift);
   if WantsShortcut then
   begin
     if ssShift in Shift then
@@ -861,7 +862,7 @@ begin
       ClosePalette;
   else
   begin
-    Result := ssCtrl in Shift;
+    Result := TMarkdownKeyConvention.IsCommandHeld(Shift);
     Exit;
   end;
   end;
