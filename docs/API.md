@@ -16,6 +16,7 @@ All public enumerations are scoped (`{$SCOPEDENUMS ON}`), so qualify them:
 - [Table of contents](#table-of-contents)
 - [Theme](#theme)
 - [Wiki links](#wiki-links)
+- [Front matter](#front-matter)
 - [Math](#math)
 - [Incremental parser](#incremental-parser)
 - [Viewer components](#viewer-components)
@@ -56,7 +57,8 @@ type
 facade caches one pipeline per dialect and rendering mode.
 
 `TMarkdownSyntaxExtensions` (same unit) is a set of syntax no dialect includes;
-for now that is `WikiLinks` (see [Wiki links](#wiki-links)). The `Parse`
+`WikiLinks` (see [Wiki links](#wiki-links)) and `FrontMatter` (see
+[Front matter](#front-matter)). The `Parse`
 overload that takes the set parses with it, and `PipelineFor` returns the
 cached pipeline of a dialect with those extensions on top, safe the way
 `ToHtml` is, for `ToHtml(Source)` on the pipeline, for
@@ -129,6 +131,7 @@ type
     function EscapeRawHtml: IMarkdownPipelineBuilder;
     function AllowUrlSchemes(const Schemes: array of string): IMarkdownPipelineBuilder;
     function NoOpenerLinks: IMarkdownPipelineBuilder;
+    function FrontMatterTable: IMarkdownPipelineBuilder;
     function RegisterBlockParser(const Parser: IMarkdownBlockParser;
       const TriggerCharacters: string; const Priority: Integer): IMarkdownPipelineBuilder;
     function RegisterInlineParser(const Parser: IMarkdownInlineParser;
@@ -162,6 +165,7 @@ type
 | `EscapeRawHtml` | Writes raw HTML as escaped text instead of `<!-- raw HTML omitted -->`: inline HTML where it stands, an HTML block in a paragraph. Wins over `UnsafeHtml` |
 | `AllowUrlSchemes(['http', 'https'])` | Keeps a link or image destination only when it is relative or its scheme is on the list; otherwise a link gets `href="#"` and an image an empty `src`. `//host` counts as `https`, and a GFM e-mail autolink needs `mailto`. An empty list keeps relative destinations only; a second call replaces the list; a name that is not a scheme, such as `'https://'`, raises `EMarkdownError`. The dangerous schemes stay blocked even when listed, and the list also applies after `UnsafeLinks` |
 | `NoOpenerLinks` | Adds `rel="noopener noreferrer"` to every link |
+| `FrontMatterTable` | Writes [front matter](#front-matter) as a table of its properties instead of leaving it out |
 | `Register*` | Adds a single parser, processor or hook at a given priority |
 
 Higher priority wins; ties break by registration order. Rather than passing
@@ -236,6 +240,7 @@ Query a node for a richer interface with `as` or `Supports`:
 | `IMarkdownText` | `Literal` (also used for code spans, HTML blocks, inline HTML) |
 | `IMarkdownLink` | `Destination`, `Title` (also used for images and autolinks) |
 | `IMarkdownWikiLink` | `Target`, `Heading`, `Text` of a `[[target#heading\|text]]` link; extends `IMarkdownLink` (see [Wiki links](#wiki-links)) |
+| `IMarkdownFrontMatter` | `ClosingFence` of YAML front matter; extends `IMarkdownCodeBlock` (see [Front matter](#front-matter)) |
 | `IMarkdownMath` | `Literal` (the LaTeX source), `IsDisplay`; extends `IMarkdownText` |
 | `IMarkdownCustomInline` | `NodeName` (extension inline nodes such as strikethrough) |
 | `IMarkdownTableRow` | `IsHeader` |
@@ -482,6 +487,136 @@ link whole when the selection covers all it shows.
 **In the editors** `SyntaxExtensions` colours the brackets, the target and the
 text as it does for a link.
 
+## Front matter
+
+A note from Obsidian, Jekyll, Hugo or GitHub often starts with YAML between two
+lines of dashes. CommonMark reads those dashes as a thematic break and the YAML
+as a setext heading. With this extension the block is front matter instead. It
+is off unless the application turns it on, and no dialect includes it, so the
+CommonMark and GFM corpora read exactly as before.
+
+```markdown
+---
+title: Release notes
+tags: [delphi, markdown]
+aliases:
+  - notes
+---
+# Release notes
+```
+
+Turn it on the way you turn on [wiki links](#wiki-links):
+
+```pascal
+uses
+  Markdown4D,
+  Markdown4D.Defines,
+  Markdown4D.Pipeline,
+  Markdown4D.Extensions.FrontMatter;
+
+// The facade, with its cached pipeline.
+const Document = TMarkdown.Parse(Source, TMarkdownDialect.Gfm, [TMarkdownSyntaxExtension.FrontMatter]);
+const Html = TMarkdown.PipelineFor(TMarkdownDialect.Gfm, [TMarkdownSyntaxExtension.FrontMatter]).ToHtml(Source);
+
+// A pipeline of your own.
+const Pipeline = TMarkdownPipeline.Create.UseGfm.Use(TFrontMatterExtension.Create).Build;
+
+// A viewer, and the editor beside it.
+Viewer.SyntaxExtensions := [TMarkdownSyntaxExtension.FrontMatter];
+Editor.SyntaxExtensions := [TMarkdownSyntaxExtension.FrontMatter];
+```
+
+The rules are those of GitHub, Markdig and micromark:
+
+- The block opens with a line of exactly `---` on the first line of the
+  document. Blanks may follow the dashes; nothing may come before them, not a
+  blank line and not an indent.
+- It closes at the first line of exactly `---` or `...`, blanks after it
+  allowed. `----` neither opens nor closes it.
+- Without a closing line there is no front matter, and the document reads as
+  CommonMark.
+- Blank lines inside are part of it, and `---` straight after `---` is an
+  empty block.
+- There is one at most, at the top of the document and never inside a quote or
+  a list. A second block further down reads as CommonMark.
+- A line feed, a carriage return and the two together end a line alike.
+
+**In the tree** front matter is the first block of the document. Its kind is
+`CodeBlock`, so code that handles code blocks handles it unchanged, and it also
+answers `IMarkdownFrontMatter` (unit `Markdown4D.Ast.Interfaces`): `Literal` is
+the YAML between the two lines as written, with line feeds for line ends,
+`InfoString` is `yaml`, `IsFenced` is `True`, and `ClosingFence` is `---` or
+`...`. The segment runs from the opening line to the closing one.
+`TMarkdownFrontMatter.TryFind(Document, FrontMatter)` (unit
+`Markdown4D.FrontMatter`) answers it.
+
+**Properties.** `TMarkdownFrontMatter.TryReadProperties(Yaml, Properties)`
+reads the YAML as the properties Obsidian shows. It is not a YAML parser; it
+reads this much and nothing else:
+
+| YAML | Reads as |
+|------|----------|
+| `key: value` | One value, the text after the colon. A comment after ` #` is left out |
+| `key: "value"` or `key: 'value'` | One value without its quotes. Double quotes take `\"`, `\\`, `\/`, `\n`, `\t` and `\r`; single quotes take `''` for a quote |
+| `key: [a, "b, c"]` | A list, on one line |
+| `key:` followed by `- item` lines | A list, the items indented or not |
+| `key:` | One empty value |
+
+Blank lines and lines that start with `#` are skipped. A value is kept as text:
+a number or a date reads as written. A single `true` or `false` without quotes,
+in any case, also sets `IsCheckbox`, and `IsChecked` for `true`. Anything else, such as a nested
+map, a list of maps, a value over several lines, a block scalar (`|` or `>`), an
+anchor, an alias or a tag, makes `TryReadProperties` answer `False`. Each
+`TMarkdownFrontMatterProperty` holds `Key`, `Values`, `IsList`, `IsCheckbox`,
+`IsChecked`, and `KeyOffset` and `ValueOffsets`, which count from 0 into the
+YAML.
+
+**In HTML** front matter writes nothing by default. Markdig does the same, and
+Jekyll, Hugo and Pandoc read the block as data about the page rather than as
+part of it. `FrontMatterTable` on the pipeline builder writes the properties as
+a table instead, a row per key with the key in a `th` and the value in a `td`,
+the items of a list as a `ul`, everything escaped:
+
+```html
+<table class="front-matter">
+<tbody>
+<tr>
+<th>tags</th>
+<td><ul><li>delphi</li><li>markdown</li></ul></td>
+</tr>
+</tbody>
+</table>
+```
+
+Front matter that `TryReadProperties` does not take goes out as the code block
+it also is, `<pre><code class="language-yaml">`, and a block without
+properties writes nothing.
+
+**In markdown** the writer writes the block back as it was read: `---`, the
+YAML lines unchanged, and the closing line the block came with.
+
+**In the viewers** front matter shows at the top as a block of properties, the
+way Obsidian shows it: a row per property, the key on the left in
+`BlockQuoteTextColor` and the value on the right; each item of a list stands on
+a chip of its own in `CodeSpanBackgroundColor`, a checkbox value shows as a
+checkbox the reader cannot change, and a line in `TableBorderColor` closes the
+block. A long value wraps. Front matter that
+`TryReadProperties` does not take shows as a code block with its YAML as
+written, and an empty block takes no room. Keys and values select like any
+text and copy as a key, a tab and the value, a tab between the items of a list,
+and a line break between rows; a checkbox copies as `true` or `false`. Copy as Markdown takes the whole block,
+fences included.
+
+**In the editors** `SyntaxExtensions` with `FrontMatter` colours the fences
+and the keys as markup and the values as code, from the first line to the
+closing one. A first line `---` without a closing line colours as ordinary
+markdown, as the viewer reads it.
+
+**Streaming.** The [incremental parser](#incremental-parser) of a pipeline with
+the extension keeps the first lines of a document that opens with `---` unread
+until the closing line arrives, so a block that is still streaming becomes
+front matter as soon as it is complete, as a parse of the whole text would.
+
 ## Math
 
 Formulas are part of the GFM dialect, so `TMarkdown.Parse(Source,
@@ -687,7 +822,7 @@ same.
 | `ThemePreset` | `TMarkdownThemePreset` | `Light` / `Dark`, editable in the Object Inspector |
 | `Images` | `TMarkdownViewerImageSettings` | How image destinations are resolved and fetched (see below) |
 | `Zoom` | `Integer` | In percent (default `100`, from `25` to `500`). Every font, spacing and image grows with it; the theme the application assigned stays as it is. Ctrl+wheel and Ctrl+Plus/Minus step through the levels browsers use (25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500), Ctrl+0 resets it. The line at the top of the view stays there, and a document that lays out slowly waits until the wheel rests |
-| `SyntaxExtensions` | `TMarkdownSyntaxExtensions` | Syntax on top of GFM, each off unless named (default `[]`). `WikiLinks` reads `[[target]]` and `[[target\|text]]` as links (see [Wiki links](#wiki-links)). Setting it parses `Text` again |
+| `SyntaxExtensions` | `TMarkdownSyntaxExtensions` | Syntax on top of GFM, each off unless named (default `[]`). `WikiLinks` reads `[[target]]` and `[[target\|text]]` as links (see [Wiki links](#wiki-links)); `FrontMatter` shows YAML front matter as a block of properties (see [Front matter](#front-matter)). Setting it parses `Text` again |
 | `CopyAsMarkdown` | `Boolean` | Offers `Copy as Markdown` on the context menu and `Ctrl+Shift+C` (default `True`). Off, the menu leaves the entry out and `Ctrl+Shift+C` copies plain text, for an application that keeps the source to itself |
 | `FormulaCopyText` | `TMarkdownFormulaCopyText` | How a whole formula copies as text. `TeX` (default) is its source between dollar signs, which pastes back as the same formula; `Readable` is UnicodeMath, as Word copies an equation, and for a formula that is a table its cells apart by tabs and its rows by line breaks (see [In the viewers](#in-the-viewers)) |
 | `TextRendering` | `TMarkdownTextRendering` | VCL only. `DirectWrite` (default) draws emoji in colour; `Gdi` draws them in one colour. Line heights are the same in both, and widths match except where DirectWrite kerns a pair of letters such as `AV` |

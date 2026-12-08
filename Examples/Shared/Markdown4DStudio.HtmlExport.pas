@@ -11,6 +11,9 @@ type
     class function StyleSheet(const Dark: Boolean): string;
 
   public
+    // The HTML of the markdown alone, as Copy HTML puts it on the clipboard.
+    // Front matter goes out as a table of its properties.
+    class function BuildFragment(const Markdown: string): string;
     class function BuildDocument(const Markdown: string; const Title: string; const Dark: Boolean): string;
     class function BuildClipboardHtml(const Html: string): string;
   end;
@@ -21,8 +24,19 @@ uses
   System.SysUtils,
   System.Types,
   System.Classes,
-  Markdown4D,
-  Markdown4D.Defines;
+  Markdown4D.Defines,
+  Markdown4D.Pipeline,
+  Markdown4D.Extensions.FrontMatter;
+
+// The syntax of the preview, StudioSyntaxExtensions, with front matter written
+// as a table, so the page shows the properties the preview shows.
+class function TMarkdownHtmlExport.BuildFragment(const Markdown: string): string;
+begin
+  const Builder = TMarkdownPipeline.Create.UseGfm.Use(TFrontMatterExtension.Create);
+  const Pipeline = Builder.FrontMatterTable.Build;
+
+  Result := Pipeline.ToHtml(Markdown);
+end;
 
 class function TMarkdownHtmlExport.BuildDocument(const Markdown: string; const Title: string;
   const Dark: Boolean): string;
@@ -44,7 +58,7 @@ const
     '</body>' + LineFeed +
     '</html>';
 begin
-  const Fragment = TMarkdown.ToHtml(Markdown, TMarkdownDialect.Gfm);
+  const Fragment = BuildFragment(Markdown);
   const Css = StyleSheet(Dark);
   const SafeTitle = EscapeTitle(Title);
 

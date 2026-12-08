@@ -12,7 +12,8 @@ uses
 
 type
   TMarkdownSourceTokenKind = (Plain, HeadingMarker, HeadingText, EmphasisDelimiter, CodeSpanDelimiter, CodeSpanText,
-    FenceLine, FenceContent, LinkBracket, LinkText, LinkUrl, BlockQuoteMarker, ListMarker, MathDelimiter, MathText);
+    FenceLine, FenceContent, LinkBracket, LinkText, LinkUrl, BlockQuoteMarker, ListMarker, MathDelimiter, MathText,
+    FrontMatterFence, FrontMatterKey);
 
   TMarkdownSourceToken = record
     Kind: TMarkdownSourceTokenKind;
@@ -32,6 +33,9 @@ type
     const
       FenceStateFlag = Integer($40000000);
       MathStateFlag = Integer($20000000);
+      FrontMatterStateFlag = Integer($10000000);
+      FrontMatterOpeningState = FrontMatterStateFlag or 1;
+      FrontMatterContentState = FrontMatterStateFlag or 2;
       MathFence = '$$';
       SubStateMask = $000000FF;
       LanguageShift = 8;
@@ -49,15 +53,24 @@ type
     function TokenizeFenceContent(const Line: string; const State: Integer): TMarkdownSourceLine;
     function IsMathFence(const Line: string): Boolean;
     function TokenizeMathContent(const Line: string): TMarkdownSourceLine;
+    function TokenizeFrontMatter(const Line: string; const State: Integer): TMarkdownSourceLine;
+    class function FrontMatterLineTokens(const Line: string): TArray<TMarkdownSourceToken>; static;
     function TokenizeMarkdown(const Line: string): TMarkdownSourceLine;
 
   public
     const
       DefaultState = 0;
     function InitialState: Integer;
+    // The state the first line of Text starts in: front matter when
+    // SyntaxExtensions holds FrontMatter and Text opens with a closed block.
+    function InitialStateFor(const Text: string): Integer;
     function TokenizeLine(const Line: string; const State: Integer): TMarkdownSourceLine;
     // Syntax beyond GitHub Flavored Markdown to colour, as the viewer beside
-    // the editor reads it: with WikiLinks a [[target|text]] shows as a link.
+    // the editor reads it: with WikiLinks a [[target|text]] shows as a link,
+    // with FrontMatter the block at the top as YAML: its fences and keys like
+    // markup, its values as code. Front matter
+    // depends on a line further down, so the first line takes its state from
+    // InitialStateFor.
     property SyntaxExtensions: TMarkdownSyntaxExtensions read FSyntaxExtensions write FSyntaxExtensions;
   end;
 
@@ -66,6 +79,7 @@ implementation
 uses
   System.SysUtils,
   Markdown4D.Parser.WikiLinkSyntax,
+  Markdown4D.Parser.FrontMatterSyntax,
   Markdown4D.Highlighter.Interfaces;
 
 type
@@ -119,8 +133,24 @@ begin
   Result := DefaultState;
 end;
 
+function TMarkdownSourceHighlighter.InitialStateFor(const Text: string): Integer;
+begin
+  Result := InitialState;
+
+  const ReadsFrontMatter = (TMarkdownSyntaxExtension.FrontMatter in FSyntaxExtensions);
+  if ReadsFrontMatter and TFrontMatterSyntax.OpensClosedBlock(Text) then
+    Result := FrontMatterOpeningState;
+end;
+
 function TMarkdownSourceHighlighter.TokenizeLine(const Line: string; const State: Integer): TMarkdownSourceLine;
 begin
+  const InsideFrontMatter = ((State and FrontMatterStateFlag) <> 0);
+  if InsideFrontMatter then
+  begin
+    Result := TokenizeFrontMatter(Line, State);
+    Exit;
+  end;
+
   const InsideFence = (State and FenceStateFlag) <> 0;
   if InsideFence then
   begin
@@ -136,6 +166,53 @@ begin
   end;
 
   Result := TokenizeMarkdown(Line);
+end;
+
+// The fences and the keys colour as markup does, the rest of the YAML as code,
+// so the block reads as the properties the viewer shows. InitialStateFor saw
+// the closing line, so the first one that comes ends the block.
+function TMarkdownSourceHighlighter.TokenizeFrontMatter(const Line: string; const State: Integer): TMarkdownSourceLine;
+begin
+  const Fence = TMarkdownSourceToken.Create(TMarkdownSourceTokenKind.FrontMatterFence, 1, System.Length(Line));
+
+  if State = FrontMatterOpeningState then
+  begin
+    Result := TMarkdownSourceLine.Create([Fence], FrontMatterContentState);
+    Exit;
+  end;
+
+  var ClosingFence: string;
+  if TFrontMatterSyntax.TryMatchClosingFence(Line, ClosingFence) then
+  begin
+    Result := TMarkdownSourceLine.Create([Fence], DefaultState);
+    Exit;
+  end;
+
+  if Line = '' then
+  begin
+    Result := TMarkdownSourceLine.Create([], State);
+    Exit;
+  end;
+
+  Result := TMarkdownSourceLine.Create(FrontMatterLineTokens(Line), State);
+end;
+
+class function TMarkdownSourceHighlighter.FrontMatterLineTokens(const Line: string): TArray<TMarkdownSourceToken>;
+begin
+  const Separator = TFrontMatterSyntax.KeySeparatorIndex(Line);
+  const HasKey = (Separator > 0);
+  if not HasKey then
+  begin
+    Result := [TMarkdownSourceToken.Create(TMarkdownSourceTokenKind.FenceContent, 1, System.Length(Line))];
+    Exit;
+  end;
+
+  Result := [TMarkdownSourceToken.Create(TMarkdownSourceTokenKind.FrontMatterKey, 1, Separator)];
+
+  const HasValue = (Separator < System.Length(Line));
+  if HasValue then
+    Result := Result + [TMarkdownSourceToken.Create(TMarkdownSourceTokenKind.FenceContent, Separator + 1,
+                                                    System.Length(Line) - Separator)];
 end;
 
 function TMarkdownSourceHighlighter.TokenizeMarkdown(const Line: string): TMarkdownSourceLine;

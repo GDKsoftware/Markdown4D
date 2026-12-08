@@ -393,7 +393,9 @@ type
     // application that keeps the source to itself.
     property CopyAsMarkdown: Boolean read FCopyAsMarkdown write FCopyAsMarkdown default True;
     // Syntax on top of GitHub Flavored Markdown, each off unless named here:
-    // WikiLinks reads [[target]] and [[target|text]] as links.
+    // WikiLinks reads [[target]] and [[target|text]] as links; FrontMatter
+    // shows the YAML between two lines --- at the top as a block of
+    // properties.
     property SyntaxExtensions: TMarkdownSyntaxExtensions read FSyntaxExtensions write SetSyntaxExtensions
       default [];
     // How a whole formula copies as text: as its TeX between dollar signs, or

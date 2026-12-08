@@ -6,7 +6,15 @@ unit Markdown4DStudio.Defines;
 
 interface
 
+uses
+  Markdown4D.Defines;
+
 const
+  // Syntax the studio reads on top of GitHub Flavored Markdown, in the editor,
+  // the preview and the outline alike: notes from Obsidian, Jekyll and Hugo
+  // start with front matter.
+  StudioSyntaxExtensions: TMarkdownSyntaxExtensions = [TMarkdownSyntaxExtension.FrontMatter];
+
   // Icon fonts
   FluentIconFontName = 'Segoe Fluent Icons';
   Mdl2IconFontName = 'Segoe MDL2 Assets';

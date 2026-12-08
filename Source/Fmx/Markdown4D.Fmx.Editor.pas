@@ -1147,7 +1147,7 @@ begin
     Painter.FillRect(TLayoutRectF.Create(0, ActiveTop, TargetWidth, ActiveTop + LineHeight),
       FTheme.CodeBackgroundColor);
 
-    var State := FHighlighter.InitialState;
+    var State := FHighlighter.InitialStateFor(FModel.Text);
     var RowIndex := 0;
     var BelowViewport := False;
     const LineCount = FModel.LineCount;
@@ -1482,7 +1482,9 @@ begin
     TMarkdownSourceTokenKind.BlockQuoteMarker,
     TMarkdownSourceTokenKind.ListMarker,
     TMarkdownSourceTokenKind.LinkBracket,
-    TMarkdownSourceTokenKind.MathDelimiter:
+    TMarkdownSourceTokenKind.MathDelimiter,
+    TMarkdownSourceTokenKind.FrontMatterFence,
+    TMarkdownSourceTokenKind.FrontMatterKey:
       Result := FTheme.BlockQuoteTextColor;
     TMarkdownSourceTokenKind.CodeSpanText,
     TMarkdownSourceTokenKind.FenceLine,

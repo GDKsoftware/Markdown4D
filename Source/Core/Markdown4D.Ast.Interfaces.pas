@@ -125,6 +125,19 @@ type
     property Text: string read GetText;
   end;
 
+  // The YAML front matter at the very top of a document: the lines between an
+  // opening line --- and a closing line --- or ... . Its kind is CodeBlock, so
+  // whatever handles a code block handles this one too; Supports tells the two
+  // apart. Literal is the text between the fences as the source spells it,
+  // with line feeds for line ends, and InfoString is yaml. ClosingFence is the
+  // line that closed it without trailing blanks, so the block can be written
+  // back as it was.
+  IMarkdownFrontMatter = interface(IMarkdownCodeBlock)
+    ['{8C3A51E7-2F94-4B6D-A0C8-59E1D7B34F62}']
+    function GetClosingFence: string;
+    property ClosingFence: string read GetClosingFence;
+  end;
+
   IMarkdownVisitor = interface
     ['{B5CA32F0-4236-4AAA-845B-6C4F94D3E52E}']
     procedure VisitDocument(const Node: IMarkdownDocument);

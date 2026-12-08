@@ -50,8 +50,10 @@ type
   TMarkdownDialect = (CommonMark, Gfm);
 
   // Syntax a dialect does not include and an application turns on by name.
-  // WikiLinks reads [[target]] and [[target|text]] as links.
-  TMarkdownSyntaxExtension = (WikiLinks);
+  // WikiLinks reads [[target]] and [[target|text]] as links. FrontMatter reads
+  // a block between two lines --- at the very top of a document as YAML front
+  // matter, the way Obsidian, Jekyll, Hugo and GitHub do.
+  TMarkdownSyntaxExtension = (WikiLinks, FrontMatter);
 
   TMarkdownSyntaxExtensions = set of TMarkdownSyntaxExtension;
 

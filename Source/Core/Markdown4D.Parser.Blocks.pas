@@ -22,6 +22,7 @@ uses
   Markdown4D.Parser.SourceMap,
   Markdown4D.Parser.StagingBlock,
   Markdown4D.Parser.WikiLinkSyntax,
+  Markdown4D.Parser.FrontMatterSyntax,
   Markdown4D.Parser.Inlines;
 
 type
@@ -102,6 +103,8 @@ type
       FThematicBreakScan: TThematicBreakScan;
       FMathEnabled: Boolean;
       FKeepsWikiLinks: Boolean;
+      FSource: string;
+      FStartsDocument: Boolean;
     class function HasMathBlockParser(const Configuration: TMarkdownPipelineConfiguration): Boolean;
     procedure ProcessLine(const Line: TSourceLine);
     function MatchContinuations: TContinuationMatch;
@@ -109,6 +112,7 @@ type
     function ContinueBlockQuote: TContinueResult;
     function ContinueListItem(const Block: TStagingBlock): TContinueResult;
     function ContinueCodeBlock(const Block: TStagingBlock): TContinueResult;
+    function ContinueFrontMatter(const Block: TStagingBlock): TContinueResult;
     function IsClosingFenceLine(const Block: TStagingBlock): Boolean;
     function ContinueHtmlBlock(const Block: TStagingBlock): TContinueResult;
     function ContinueTable: TContinueResult;
@@ -126,6 +130,7 @@ type
     class function StripAtxClosingSequence(const Value: string): string;
     function TryStartFencedCode: TMarkdownBlockStart;
     function TryStartMathBlock: TMarkdownBlockStart;
+    function TryStartFrontMatter: TMarkdownBlockStart;
     function TryStartHtmlBlock(const Container: TStagingBlock): TMarkdownBlockStart;
     function TryStartSetextHeading(const Container: TStagingBlock): TMarkdownBlockStart;
     function TryMatchSetextUnderline(out Level: Integer): Boolean;
@@ -184,6 +189,10 @@ type
     destructor Destroy; override;
     function Parse(const Source: string): IMarkdownDocument; overload;
     function Parse(const Source: string; const References: TLinkReferenceMap): IMarkdownDocument; overload;
+    // Whether the source parsed is the start of a document, as it is unless a
+    // streaming parser hands over a later part of one. Only the start of a
+    // document can hold front matter.
+    property StartsDocument: Boolean read FStartsDocument write FStartsDocument;
   end;
 
   TBlockParserContext = class(TInterfacedObject, IMarkdownBlockParserContext)
@@ -233,6 +242,14 @@ type
     function TryStart(const Context: IMarkdownBlockParserContext): TMarkdownBlockStart;
   end;
 
+  TFrontMatterBlockStarter = class(TInterfacedObject, IMarkdownBlockParser)
+  public
+    const
+      FrontMatterParserName = 'frontmatter';
+    function GetName: string;
+    function TryStart(const Context: IMarkdownBlockParserContext): TMarkdownBlockStart;
+  end;
+
 implementation
 
 uses
@@ -252,6 +269,7 @@ begin
   FReferenceMap := TLinkReferenceMap.Create;
   FMathEnabled := HasMathBlockParser(Configuration);
   FKeepsWikiLinks := Configuration.HasInlineParser(TWikiLinkInlineParser.ParserName);
+  FStartsDocument := True;
 end;
 
 // The ```math fence alias and the table interruption on a $$ line only make
@@ -293,6 +311,7 @@ end;
 function TBlockParser.Parse(const Source: string; const References: TLinkReferenceMap): IMarkdownDocument;
 begin
   FActiveReferences := References;
+  FSource := Source;
   FLineNumber := 0;
 
   FRoot := TStagingBlock.Create(TMarkdownNodeKind.Document, nil);
@@ -397,7 +416,12 @@ begin
     TMarkdownNodeKind.ListItem:
       Result := ContinueListItem(Block);
     TMarkdownNodeKind.CodeBlock, TMarkdownNodeKind.Math:
-      Result := ContinueCodeBlock(Block);
+      begin
+        if Block.IsFrontMatter then
+          Result := ContinueFrontMatter(Block)
+        else
+          Result := ContinueCodeBlock(Block);
+      end;
     TMarkdownNodeKind.HtmlBlock:
       Result := ContinueHtmlBlock(Block);
     TMarkdownNodeKind.Table:
@@ -499,6 +523,24 @@ begin
   end;
 
   Result := TContinueResult.Rejected;
+end;
+
+// Front matter closes at the first line of exactly --- or ..., wherever its
+// content would put a fence of a code block.
+function TBlockParser.ContinueFrontMatter(const Block: TStagingBlock): TContinueResult;
+begin
+  var ClosingFence: string;
+  if not TFrontMatterSyntax.TryMatchClosingFence(FScanner.Line, ClosingFence) then
+  begin
+    Result := TContinueResult.Continued;
+    Exit;
+  end;
+
+  Block.ClosingFence := ClosingFence;
+  Block.EndOffset := FCurrentLine.EndOffset;
+  FinalizeBlock(Block);
+
+  Result := TContinueResult.Consumed;
 end;
 
 function TBlockParser.IsClosingFenceLine(const Block: TStagingBlock): Boolean;
@@ -926,6 +968,33 @@ begin
 
   FScanner.AdvanceNextNonSpace;
   FScanner.AdvanceOffset(RunLength, False);
+
+  Result := TMarkdownBlockStart.Leaf;
+end;
+
+// Front matter opens only on the very first line of a document, without
+// indentation, and only when a later line closes it: a document without that
+// line reads as plain CommonMark, its dashes a thematic break. The content
+// keeps the bookkeeping of a fenced code block, which leaves every line of it
+// alone.
+function TBlockParser.TryStartFrontMatter: TMarkdownBlockStart;
+begin
+  Result := TMarkdownBlockStart.NoMatch;
+
+  const IsDocumentStart = (FStartsDocument and (FLineNumber = 1) and (FScanner.Offset = 1));
+  if not IsDocumentStart then
+    Exit;
+
+  const IsOpening = (TFrontMatterSyntax.IsOpeningFence(FScanner.Line) and
+                     TFrontMatterSyntax.HasClosingFence(FSource));
+  if not IsOpening then
+    Exit;
+
+  const FrontMatter = AddChild(TMarkdownNodeKind.CodeBlock);
+  FrontMatter.IsFenced := True;
+  FrontMatter.IsFrontMatter := True;
+
+  FScanner.AdvanceToLineEnd;
 
   Result := TMarkdownBlockStart.Leaf;
 end;
@@ -1943,6 +2012,12 @@ end;
 
 function TBlockParser.CreateCodeBlockNode(const Block: TStagingBlock): TMarkdownAstNode;
 begin
+  if Block.IsFrontMatter then
+  begin
+    Result := TMarkdownFrontMatterNode.Create(Block.Literal, Block.ClosingFence);
+    Exit;
+  end;
+
   const IsMathFence = FMathEnabled and Block.IsFenced and IsMathInfoString(Block.InfoString);
   if IsMathFence then
   begin
@@ -2110,6 +2185,18 @@ begin
   const Engine = (Context as TBlockParserContext).Engine;
 
   Result := Engine.TryStartMathBlock;
+end;
+
+function TFrontMatterBlockStarter.GetName: string;
+begin
+  Result := FrontMatterParserName;
+end;
+
+function TFrontMatterBlockStarter.TryStart(const Context: IMarkdownBlockParserContext): TMarkdownBlockStart;
+begin
+  const Engine = (Context as TBlockParserContext).Engine;
+
+  Result := Engine.TryStartFrontMatter;
 end;
 
 end.

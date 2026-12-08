@@ -368,6 +368,9 @@ begin
   TChartBlockOverride.RegisterOverride;
   TMermaidBlockOverride.RegisterOverride;
 
+  mdPreview.SyntaxExtensions := StudioSyntaxExtensions;
+  mdEditor.SyntaxExtensions := StudioSyntaxExtensions;
+
   FIconFontName := ResolveIconFontName;
 
   BuildTitleBar;

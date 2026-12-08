@@ -32,6 +32,7 @@ type
       ListItemStart = 600;
       IndentedCodeStart = 550;
       MathBlockStart = 790;
+      FrontMatterStart = 950;
       BackslashInline = 900;
       LineEndingInline = 850;
       EmphasisInline = 800;
@@ -137,6 +138,7 @@ type
     function EscapeRawHtml: IMarkdownPipelineBuilder;
     function AllowUrlSchemes(const Schemes: array of string): IMarkdownPipelineBuilder;
     function NoOpenerLinks: IMarkdownPipelineBuilder;
+    function FrontMatterTable: IMarkdownPipelineBuilder;
     function RegisterBlockParser(const Parser: IMarkdownBlockParser; const TriggerCharacters: string; const Priority: Integer): IMarkdownPipelineBuilder;
     function RegisterInlineParser(const Parser: IMarkdownInlineParser; const TriggerCharacters: string; const Priority: Integer): IMarkdownPipelineBuilder;
     function RegisterDelimiterProcessor(const Processor: IMarkdownDelimiterProcessor; const Priority: Integer): IMarkdownPipelineBuilder;

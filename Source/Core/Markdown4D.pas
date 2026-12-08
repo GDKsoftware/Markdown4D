@@ -58,7 +58,8 @@ type
     class function ToUnsafeHtml(const Source: string; const Dialect: TMarkdownDialect = TMarkdownDialect.CommonMark): string;
     class function Parse(const Source: string;
                          const Dialect: TMarkdownDialect = TMarkdownDialect.CommonMark): IMarkdownDocument; overload;
-    // Parses with syntax the dialect leaves out, such as wiki links.
+    // Parses with syntax the dialect leaves out, such as wiki links and front
+    // matter.
     class function Parse(const Source: string; const Dialect: TMarkdownDialect;
                          const Extensions: TMarkdownSyntaxExtensions): IMarkdownDocument; overload;
     // The shared pipeline of a dialect with these extensions on top, safe the
@@ -78,6 +79,7 @@ uses
   Markdown4D.Pipeline.Configuration,
   Markdown4D.Renderer.Html,
   Markdown4D.Extensions.WikiLinks,
+  Markdown4D.Extensions.FrontMatter,
   Markdown4D.Parser.Incremental,
   Markdown4D.Writer.Markdown;
 
@@ -203,6 +205,9 @@ begin
 
   if TMarkdownSyntaxExtension.WikiLinks in Extensions then
     Builder := Builder.Use(TWikiLinkExtension.Create);
+
+  if TMarkdownSyntaxExtension.FrontMatter in Extensions then
+    Builder := Builder.Use(TFrontMatterExtension.Create);
 
   Result := Builder.Build;
 end;

@@ -506,7 +506,7 @@ procedure TPadController.RebuildSyncAndToc;
 begin
   FMapDirty := False;
 
-  const Document = TMarkdown.Parse(FEditor.EditorText, TMarkdownDialect.Gfm);
+  const Document = TMarkdown.Parse(FEditor.EditorText, TMarkdownDialect.Gfm, StudioSyntaxExtensions);
   const Outline = TPadOutlineBuilder.Build(TMarkdownToc.FromDocument(Document));
 
   FTocEntries := Outline.Entries;
@@ -670,7 +670,7 @@ end;
 
 procedure TPadController.CopyHtml;
 begin
-  const Fragment = TMarkdown.ToHtml(FEditor.EditorText, TMarkdownDialect.Gfm);
+  const Fragment = TMarkdownHtmlExport.BuildFragment(FEditor.EditorText);
   FShell.CopyHtmlToClipboard(Fragment);
 end;
 
