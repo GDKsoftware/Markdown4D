@@ -70,7 +70,30 @@ type
       const Canvas: IExtensionCanvas);
   end;
 
-  TMermaidFlowchartBuilder = class(TMermaidBuilderBase)
+  // A diagram that is wider than the width it is given is drawn smaller,
+  // boxes, text and markers alike, so that it fits. Only a diagram that needs
+  // less than MinScale of its size, where text could no longer be drawn,
+  // stays at MinScale and runs past the edge. Lines keep their width.
+  TMermaidScalableBuilder = class(TMermaidBuilderBase)
+  private
+    const
+      MinScale = 0.1;
+      FitAttempts = 4;
+    var
+      FScale: Single;
+
+  protected
+    function Scaled(const Value: Single): Single;
+    procedure ArrangeToFit(const AvailableWidth: Single);
+    procedure ArrangeAtScale; virtual; abstract;
+    function ArrangedWidth: Single; virtual; abstract;
+
+  public
+    constructor Create(const Theme: TMarkdownTheme; const Measurer: ITextMeasurer;
+      const Canvas: IExtensionCanvas);
+  end;
+
+  TMermaidFlowchartBuilder = class(TMermaidScalableBuilder)
   private
     var
       FModel: IMermaidGraph;
@@ -125,6 +148,10 @@ type
     procedure EmitEdges;
     procedure EmitArrowHead(const Tip, Direction: TLayoutPointF);
     procedure EmitEdgeLabel(const Caption: string; const Center: TLayoutPointF);
+
+  protected
+    procedure ArrangeAtScale; override;
+    function ArrangedWidth: Single; override;
 
   public
     constructor Create(const Model: IMermaidGraph; const Bounds: TLayoutRectF; const Theme: TMarkdownTheme;
@@ -263,10 +290,8 @@ type
   // The diagram stays inside the width it is given. Groups of classes that no
   // relation connects are laid out one by one and placed side by side in rows
   // that wrap at that width; a group that is wider on its own than the width
-  // is drawn smaller, boxes, text and markers alike. Only a group that needs
-  // less than MinScale of its size, where text could no longer be drawn,
-  // stays at MinScale and runs past the edge.
-  TMermaidClassDiagramBuilder = class(TMermaidBuilderBase)
+  // is drawn smaller, the way TMermaidScalableBuilder describes.
+  TMermaidClassDiagramBuilder = class(TMermaidScalableBuilder)
   private
     var
       FModel: IMermaidClassDiagram;
@@ -298,13 +323,10 @@ type
       SelfLoopWidth = 26.0;
       SelfLoopMaxHeight = 30.0;
       SelfLoopLabelGap = 4.0;
-      MinScale = 0.1;
-      FitAttempts = 4;
       AnnotationFormat = '<<%s>>';
       UnhandledRelationEndMessage = 'Unhandled relation end: %d';
     var
       FBounds: TLayoutRectF;
-      FScale: Single;
       FComponents: TArray<TArray<Integer>>;
       FComponentOfClass: TArray<Integer>;
       FRelationEdge: TArray<Integer>;
@@ -315,7 +337,6 @@ type
       FBoxes: TArray<TMermaidNodeBox>;
       FContentWidth: Single;
       FContentHeight: Single;
-    function Scaled(const Value: Single): Single;
     function LabelFont: TMarkdownFontStyle;
     function NameFont: TMarkdownFontStyle;
     function MemberFont(const Member: IMermaidClassMember): TMarkdownFontStyle;
@@ -328,8 +349,6 @@ type
     function IsValidRelation(const Relation: IMermaidClassRelation): Boolean;
     procedure FindComponents;
     function CollectComponent(const FirstClass: Integer; const Neighbors: TArray<TList<Integer>>): TArray<Integer>;
-    procedure Arrange;
-    procedure ArrangeAtScale;
     procedure MeasureClasses;
     procedure MeasureClass(const Index: Integer);
     function WidestMember(const MermaidClass: IMermaidClass): Single;
@@ -362,6 +381,10 @@ type
     function MarkerLength(const Marker: TMermaidRelationEnd): Single;
     class function IsParentEnd(const Marker: TMermaidRelationEnd): Boolean; static;
     class function Offset(const Point, Direction: TLayoutPointF; const Distance: Single): TLayoutPointF; static;
+
+  protected
+    procedure ArrangeAtScale; override;
+    function ArrangedWidth: Single; override;
 
   public
     constructor Create(const Model: IMermaidClassDiagram; const Bounds: TLayoutRectF; const Theme: TMarkdownTheme;
@@ -583,6 +606,37 @@ begin
   EmitCenteredText(Text, Center.X, Center.Y - Size.Height / 2, Font, Color);
 end;
 
+constructor TMermaidScalableBuilder.Create(const Theme: TMarkdownTheme; const Measurer: ITextMeasurer;
+  const Canvas: IExtensionCanvas);
+begin
+  inherited Create(Theme, Measurer, Canvas);
+
+  FScale := 1;
+end;
+
+function TMermaidScalableBuilder.Scaled(const Value: Single): Single;
+begin
+  Result := Value * FScale;
+end;
+
+// Text does not shrink exactly in step with its font size, so a diagram that
+// had to be drawn smaller is measured and placed again until it fits, a few
+// times at most.
+procedure TMermaidScalableBuilder.ArrangeToFit(const AvailableWidth: Single);
+begin
+  ArrangeAtScale;
+  for var Attempt := 1 to FitAttempts do
+  begin
+    const DiagramWidth = ArrangedWidth;
+    const Fits = (DiagramWidth <= AvailableWidth) or (FScale <= MinScale) or (AvailableWidth <= 0);
+    if Fits then
+      Exit;
+
+    FScale := Max(MinScale, FScale * AvailableWidth / DiagramWidth);
+    ArrangeAtScale;
+  end;
+end;
+
 constructor TMermaidFlowchartBuilder.Create(const Model: IMermaidGraph; const Bounds: TLayoutRectF;
   const Theme: TMarkdownTheme; const Measurer: ITextMeasurer; const Canvas: IExtensionCanvas);
 begin
@@ -605,11 +659,21 @@ begin
   if FModel.NodeCount = 0 then
     Exit;
 
-  MeasureNodes;
-  ArrangeNodes;
+  ArrangeToFit(FBounds.Width);
 
   EmitNodes;
   EmitEdges;
+end;
+
+procedure TMermaidFlowchartBuilder.ArrangeAtScale;
+begin
+  MeasureNodes;
+  ArrangeNodes;
+end;
+
+function TMermaidFlowchartBuilder.ArrangedWidth: Single;
+begin
+  Result := FLayout.ContentWidth;
 end;
 
 function TMermaidFlowchartBuilder.ContentHeight: Single;
@@ -619,7 +683,7 @@ end;
 
 function TMermaidFlowchartBuilder.LabelFont: TMarkdownFontStyle;
 begin
-  Result := TMarkdownFontStyle.Create(FTheme.BaseFont.FamilyName, LabelFontSize);
+  Result := TMarkdownFontStyle.Create(FTheme.BaseFont.FamilyName, Scaled(LabelFontSize));
 end;
 
 function TMermaidFlowchartBuilder.NodeFillColor: TLayoutColor;
@@ -706,25 +770,30 @@ begin
 
     const TextHeight = Length(Lines) * LineHeight;
 
-    var Width := Max(MinNodeWidth, TextWidth + 2 * NodePaddingX);
-    var Height := Max(MinNodeHeight, TextHeight + 2 * NodePaddingY);
+    const PaddingX = Scaled(NodePaddingX);
+    const PaddingY = Scaled(NodePaddingY);
+    const MinWidth = Scaled(MinNodeWidth);
+    const MinHeight = Scaled(MinNodeHeight);
+
+    var Width := Max(MinWidth, TextWidth + 2 * PaddingX);
+    var Height := Max(MinHeight, TextHeight + 2 * PaddingY);
 
     case MermaidNode.Shape of
       TMermaidNodeShape.Diamond:
         begin
-          Width := Max(MinNodeWidth, TextWidth * DiamondWidthFactor + 2 * NodePaddingX);
-          Height := Max(MinNodeHeight, TextHeight * DiamondHeightFactor + 2 * NodePaddingY);
+          Width := Max(MinWidth, TextWidth * DiamondWidthFactor + 2 * PaddingX);
+          Height := Max(MinHeight, TextHeight * DiamondHeightFactor + 2 * PaddingY);
         end;
       TMermaidNodeShape.Circle:
         begin
-          const Diameter = Max(TextWidth, TextHeight) + 2 * Max(NodePaddingX, NodePaddingY);
-          Width := Max(MinNodeHeight, Diameter);
+          const Diameter = Max(TextWidth, TextHeight) + 2 * Max(PaddingX, PaddingY);
+          Width := Max(MinHeight, Diameter);
           Height := Width;
         end;
       TMermaidNodeShape.Stadium:
-        Width := Max(MinNodeWidth, TextWidth + 2 * NodePaddingX + Height);
+        Width := Max(MinWidth, TextWidth + 2 * PaddingX + Height);
       TMermaidNodeShape.Rounded:
-        Width := Max(MinNodeWidth, TextWidth + 2 * NodePaddingX + 2 * RoundedCornerPadding);
+        Width := Max(MinWidth, TextWidth + 2 * PaddingX + 2 * Scaled(RoundedCornerPadding));
       TMermaidNodeShape.Rectangle:
         ;
     else
@@ -737,7 +806,9 @@ end;
 
 procedure TMermaidFlowchartBuilder.ArrangeNodes;
 begin
-  FLayout := TMermaidLayeredLayout.Create(FNodeSizes, BuildLayeredEdges, FModel.Direction, RankGap, SiblingGap);
+  FreeAndNil(FLayout);
+  FLayout := TMermaidLayeredLayout.Create(FNodeSizes, BuildLayeredEdges, FModel.Direction, Scaled(RankGap),
+    Scaled(SiblingGap));
   FLayout.Arrange(FBounds, DiagramMargin);
 
   FBoxes := FLayout.Boxes;
@@ -761,7 +832,7 @@ begin
     if Edge.Caption <> '' then
     begin
       const LabelWidth = FMeasurer.MeasureText(Edge.Caption, Font).Width;
-      MinimumGap := LabelWidth + 2 * EdgeLabelPadding + ArrowLength + 2 * EdgeLabelStub;
+      MinimumGap := LabelWidth + Scaled(2 * EdgeLabelPadding + ArrowLength + 2 * EdgeLabelStub);
     end;
 
     Result[Index] := TMermaidLayeredEdge.Create(Edge.SourceIndex, Edge.TargetIndex, MinimumGap);
@@ -806,7 +877,7 @@ end;
 procedure TMermaidFlowchartBuilder.EmitRoundedNode(const Box: TMermaidNodeBox);
 begin
   const Bounds = TLayoutRectF.Create(Box.X, Box.Y, Box.X + Box.Width, Box.Y + Box.Height);
-  const Points = BuildRoundedRectanglePoints(Bounds, RoundedCornerPadding);
+  const Points = BuildRoundedRectanglePoints(Bounds, Scaled(RoundedCornerPadding));
   EmitFilledAndStrokedPolygon(Points, NodeFillColor, NodeBorderColor, NodeBorderWidth);
 end;
 
@@ -903,7 +974,7 @@ begin
     const SourceCenter = FBoxes[Source].Center;
     const TargetCenter = FBoxes[Target].Center;
 
-    const Shift = FLayout.ParallelEdgeShift(Index, ParallelEdgeSpacing);
+    const Shift = FLayout.ParallelEdgeShift(Index, Scaled(ParallelEdgeSpacing));
     const RawStart = FBoxes[Source].BorderPoint(TargetCenter);
     const RawEnd = FBoxes[Target].BorderPoint(SourceCenter);
     const StartPoint = TLayoutPointF.Create(RawStart.X + Shift.X, RawStart.Y + Shift.Y);
@@ -924,7 +995,8 @@ begin
       if Distance > 0 then
       begin
         const Direction = TLayoutPointF.Create(DeltaX / Distance, DeltaY / Distance);
-        LineEnd := TLayoutPointF.Create(EndPoint.X - Direction.X * ArrowLength, EndPoint.Y - Direction.Y * ArrowLength);
+        const HeadLength = Scaled(ArrowLength);
+        LineEnd := TLayoutPointF.Create(EndPoint.X - Direction.X * HeadLength, EndPoint.Y - Direction.Y * HeadLength);
         EmitArrowHead(EndPoint, Direction);
       end;
     end;
@@ -944,21 +1016,23 @@ end;
 
 procedure TMermaidFlowchartBuilder.EmitArrowHead(const Tip, Direction: TLayoutPointF);
 begin
-  const BaseX = Tip.X - Direction.X * ArrowLength;
-  const BaseY = Tip.Y - Direction.Y * ArrowLength;
+  const HeadLength = Scaled(ArrowLength);
+  const HalfWidth = Scaled(ArrowHalfWidth);
+  const BaseX = Tip.X - Direction.X * HeadLength;
+  const BaseY = Tip.Y - Direction.Y * HeadLength;
   const PerpX = -Direction.Y;
   const PerpY = Direction.X;
 
   var Points: TArray<TLayoutPointF>;
-  Points := [Tip, TLayoutPointF.Create(BaseX + PerpX * ArrowHalfWidth, BaseY + PerpY * ArrowHalfWidth),
-    TLayoutPointF.Create(BaseX - PerpX * ArrowHalfWidth, BaseY - PerpY * ArrowHalfWidth)];
+  Points := [Tip, TLayoutPointF.Create(BaseX + PerpX * HalfWidth, BaseY + PerpY * HalfWidth),
+    TLayoutPointF.Create(BaseX - PerpX * HalfWidth, BaseY - PerpY * HalfWidth)];
 
   EmitPolygon(Points, EdgeColor);
 end;
 
 procedure TMermaidFlowchartBuilder.EmitEdgeLabel(const Caption: string; const Center: TLayoutPointF);
 begin
-  EmitBackedLabel(Caption, Center, LabelFont, LabelColor, EdgeLabelPadding);
+  EmitBackedLabel(Caption, Center, LabelFont, LabelColor, Scaled(EdgeLabelPadding));
 end;
 
 constructor TMermaidSequenceBuilder.Create(const Model: IMermaidSequence; const Bounds: TLayoutRectF;
@@ -1541,7 +1615,6 @@ begin
   FModel := Model;
 
   FBounds := Bounds;
-  FScale := 1;
   FLayouts := TObjectList<TMermaidLayeredLayout>.Create(True);
 end;
 
@@ -1558,7 +1631,7 @@ begin
     Exit;
 
   FindComponents;
-  Arrange;
+  ArrangeToFit(FBounds.Width);
 
   EmitClasses;
   EmitRelations;
@@ -1567,11 +1640,6 @@ end;
 function TMermaidClassDiagramBuilder.ContentHeight: Single;
 begin
   Result := FContentHeight + 2 * DiagramMargin;
-end;
-
-function TMermaidClassDiagramBuilder.Scaled(const Value: Single): Single;
-begin
-  Result := Value * FScale;
 end;
 
 function TMermaidClassDiagramBuilder.LabelFont: TMarkdownFontStyle;
@@ -1719,30 +1787,16 @@ begin
   end;
 end;
 
-// Text does not shrink exactly in step with its font size, so a diagram that
-// had to be drawn smaller is measured and placed again until it fits, a few
-// times at most.
-procedure TMermaidClassDiagramBuilder.Arrange;
-begin
-  const AvailableWidth = FBounds.Width;
-
-  ArrangeAtScale;
-  for var Attempt := 1 to FitAttempts do
-  begin
-    const Fits = (FContentWidth <= AvailableWidth) or (FScale <= MinScale) or (AvailableWidth <= 0);
-    if Fits then
-      Exit;
-
-    FScale := Max(MinScale, FScale * AvailableWidth / FContentWidth);
-    ArrangeAtScale;
-  end;
-end;
-
 procedure TMermaidClassDiagramBuilder.ArrangeAtScale;
 begin
   MeasureClasses;
   LayoutComponents;
   PlaceComponentRows;
+end;
+
+function TMermaidClassDiagramBuilder.ArrangedWidth: Single;
+begin
+  Result := FContentWidth;
 end;
 
 procedure TMermaidClassDiagramBuilder.MeasureClasses;

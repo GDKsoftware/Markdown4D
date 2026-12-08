@@ -21,6 +21,9 @@ type
       DiagramHeight = 360.0;
       ShapedCaption = 'Stage One Two Three';
       ShopClassDiagram = 'class-diagram-shop';
+      FlowchartLabelFontSize = 13.0;
+      MinimumFlowchartScale = 0.1;
+      FirstChildCaption = 'Child 1';
     var
       FTheme: TMarkdownTheme;
       FMeasurer: ITextMeasurer;
@@ -28,6 +31,8 @@ type
     function ModelItems(const CaseName: string): TArray<IDisplayItem>;
     function ModelItemsAtWidth(const CaseName: string; const Width: Single): TArray<IDisplayItem>;
     function ItemsForDiagram(const Diagram: string): TArray<IDisplayItem>;
+    function ItemsForDiagramAtWidth(const Diagram: string; const Width: Single): TArray<IDisplayItem>;
+    class function WideFlowchart: string; static;
     class function MermaidPipeline: IMarkdownPipeline;
     class function CountKind(const Items: TArray<IDisplayItem>; const Kind: TDisplayItemKind): Integer;
     class function DistinctValueCount(const Values: TArray<Single>; const Tolerance: Single): Integer;
@@ -94,6 +99,15 @@ type
 
     [Test]
     procedure Flowchart_LabelledEdge_KeepsLineVisibleAroundLabel;
+
+    [Test]
+    procedure Flowchart_WiderThanWidth_ShrinksToWidth;
+
+    [Test]
+    procedure Flowchart_NeedsLessThanMinimumScale_KeepsMinimumScale;
+
+    [Test]
+    procedure Flowchart_ThatFits_KeepsFullSize;
 
     [Test]
     procedure Sequence_EmitsVerticalLifelines;
@@ -423,6 +437,11 @@ end;
 
 function TMermaidLayoutTests.ItemsForDiagram(const Diagram: string): TArray<IDisplayItem>;
 begin
+  Result := ItemsForDiagramAtWidth(Diagram, DiagramWidth);
+end;
+
+function TMermaidLayoutTests.ItemsForDiagramAtWidth(const Diagram: string; const Width: Single): TArray<IDisplayItem>;
+begin
   const Markdown = '```mermaid' + LineFeed + Diagram + LineFeed + '```' + LineFeed;
   const Document = MermaidPipeline.Parse(Markdown);
 
@@ -432,8 +451,20 @@ begin
   var Model: IMermaidModel;
   Assert.IsTrue(TMermaidExtension.TryParse(Code, Model), 'Diagram must parse into a mermaid model');
 
-  const Bounds = TLayoutRectF.Create(0, 0, DiagramWidth, DiagramHeight);
+  const Bounds = TLayoutRectF.Create(0, 0, Width, DiagramHeight);
   Result := TMermaidLayouter.BuildDisplayItems(Model, Bounds, FTheme, FMeasurer, Code);
+end;
+
+// Eight children side by side on one rank, about 890 wide at full size.
+class function TMermaidLayoutTests.WideFlowchart: string;
+begin
+  var Lines: TArray<string> := ['flowchart TD'];
+  for var Index := 1 to 8 do
+  begin
+    Lines := Lines + [Format('  Root[Start] --> Child%0:d[Child %0:d]', [Index])];
+  end;
+
+  Result := string.Join(LineFeed, Lines);
 end;
 
 procedure TMermaidLayoutTests.Flowchart_NodesHaveNonOverlappingBounds;
@@ -704,6 +735,49 @@ begin
     'The line must stay visible between the source node and the label');
   Assert.IsTrue(LineRight - LabelBounds.Right >= 6.0,
     'The line must stay visible between the label and the arrowhead');
+end;
+
+procedure TMermaidLayoutTests.Flowchart_WiderThanWidth_ShrinksToWidth;
+begin
+  const Items = ItemsForDiagram(WideFlowchart);
+
+  AssertWithinWidth(Items, DiagramWidth);
+  AssertNoOverlap(ClassBoxes(Items));
+
+  var Caption: IDisplayTextRun;
+  Assert.IsTrue(FindText(Items, FirstChildCaption, Caption));
+  Assert.IsTrue(Caption.Font.Size < FlowchartLabelFontSize,
+    'Eight children side by side only fit when the flowchart is drawn smaller');
+end;
+
+procedure TMermaidLayoutTests.Flowchart_NeedsLessThanMinimumScale_KeepsMinimumScale;
+begin
+  const NarrowWidth = 40.0;
+  const Items = ItemsForDiagramAtWidth(WideFlowchart, NarrowWidth);
+
+  var Caption: IDisplayTextRun;
+  Assert.IsTrue(FindText(Items, FirstChildCaption, Caption));
+  Assert.AreEqual(FlowchartLabelFontSize * MinimumFlowchartScale, Caption.Font.Size, 0.001,
+    'Below the minimum scale the text could no longer be read, so the flowchart keeps that scale');
+
+  var RunsPastTheEdge := False;
+  for var Item in Items do
+  begin
+    if Item.Bounds.Right > NarrowWidth then
+      RunsPastTheEdge := True;
+  end;
+
+  Assert.IsTrue(RunsPastTheEdge, 'At the minimum scale the flowchart runs past the edge');
+end;
+
+procedure TMermaidLayoutTests.Flowchart_ThatFits_KeepsFullSize;
+begin
+  const Items = ModelItems('flowchart-simple-chain');
+
+  var Caption: IDisplayTextRun;
+  Assert.IsTrue(FindText(Items, 'A', Caption));
+  Assert.AreEqual(FlowchartLabelFontSize, Caption.Font.Size, 0.001, 'A flowchart that fits is drawn at full size');
+  AssertWithinWidth(Items, DiagramWidth);
 end;
 
 procedure TMermaidLayoutTests.Sequence_EmitsVerticalLifelines;
