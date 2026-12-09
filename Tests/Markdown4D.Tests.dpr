@@ -26,6 +26,7 @@ uses
   Markdown4D.Extensions.Sample.Tests in 'Markdown4D.Extensions.Sample.Tests.pas',
   Markdown4D.Toc.Tests in 'Markdown4D.Toc.Tests.pas',
   Markdown4D.Renderer.Options.Tests in 'Markdown4D.Renderer.Options.Tests.pas',
+  Markdown4D.Version.Tests in 'Markdown4D.Version.Tests.pas',
   Markdown4D.Benchmarks.Scenarios in 'Markdown4D.Benchmarks.Scenarios.pas',
   Markdown4D.Performance.Tests in 'Markdown4D.Performance.Tests.pas',
   Markdown4D.Layout.FakeMeasurer in 'Markdown4D.Layout.FakeMeasurer.pas',

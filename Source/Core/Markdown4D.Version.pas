@@ -8,7 +8,7 @@ unit Markdown4D.Version;
 interface
 
 const
-  Markdown4DVersion = '2.3.1';
+  Markdown4DVersion = '2.4.0';
 
 implementation
 

@@ -94,6 +94,7 @@
         <DCCReference Include="Markdown4D.Extensions.Sample.Tests.pas"/>
         <DCCReference Include="Markdown4D.Toc.Tests.pas"/>
         <DCCReference Include="Markdown4D.Renderer.Options.Tests.pas"/>
+        <DCCReference Include="Markdown4D.Version.Tests.pas"/>
         <DCCReference Include="Markdown4D.Benchmarks.Scenarios.pas"/>
         <DCCReference Include="Markdown4D.Performance.Tests.pas"/>
         <DCCReference Include="Markdown4D.Layout.FakeMeasurer.pas"/>
