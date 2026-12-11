@@ -63,6 +63,7 @@ uses
   Markdown4D.Image.Svg,
   Markdown4D.Vcl.DirectWriteText,
   Markdown4D.Vcl.Painter,
+  Markdown4D.Vcl.PrintDocument,
   Markdown4D.Vcl.ScrollBar;
 
 type
@@ -332,6 +333,14 @@ type
     // rendered from, so an editor can put its own selection on those same
     // characters before a formatting command runs.
     function TryGetSelectionSourceSegment(out Segment: TMarkdownSegment): Boolean;
+    // The document as this viewer shows it, ready to be laid out for paper:
+    // the same text, theme, open sections, loaded images and extension data.
+    // The caller owns it, and it must not outlive the viewer, whose images it
+    // draws.
+    function CreatePrintDocument: TMarkdownPrintDocument;
+    // Prints the document on the default printer, cut into pages between the
+    // lines of text where it can. Title names the job in the print queue.
+    procedure Print(const Title: string = '');
     property Theme: TMarkdownTheme read FTheme write SetTheme;
     // What extensions keep for this viewer, each under its own name. A block
     // override reads it from its context, so two viewers that show the same
@@ -421,6 +430,7 @@ uses
   System.UITypes,
   System.IOUtils,
   Vcl.Forms,
+  Vcl.Printers,
   Vcl.Imaging.pngimage,
   Vcl.Imaging.jpeg,
   Vcl.Imaging.GIFImg,
@@ -2131,6 +2141,32 @@ end;
 function TMarkdownViewer.TryGetSelectionSourceSegment(out Segment: TMarkdownSegment): Boolean;
 begin
   Result := FModel.TryGetSelectionSourceSegment(Segment);
+end;
+
+function TMarkdownViewer.CreatePrintDocument: TMarkdownPrintDocument;
+begin
+  Result := TMarkdownPrintDocument.Create(FTheme);
+  try
+    Result.Text := FModel.FullText;
+    Result.ToggledSections := FModel.ToggledDisclosures;
+    Result.ExtensionData := FModel.ExtensionData;
+    Result.ImageResolver := ResolveLoadedImage;
+    Result.BrokenImageQuery := IsImageBroken;
+    Result.OnExtensionError := HandleModelExtensionError;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+procedure TMarkdownViewer.Print(const Title: string);
+begin
+  const Document = CreatePrintDocument;
+  try
+    Document.Print(Printer, Title);
+  finally
+    Document.Free;
+  end;
 end;
 
 end.

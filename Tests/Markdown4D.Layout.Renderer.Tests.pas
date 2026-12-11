@@ -15,6 +15,7 @@ type
   private
     class function Triangle: TArray<TLayoutPointF>;
     class function DisplayListWith(const Item: IDisplayItem): IMarkdownDisplayList;
+    class function WideScrollerList: IMarkdownDisplayList;
     class function AllInside(const Points: TArray<TLayoutPointF>; const Box: TLayoutRectF): Boolean;
     class function IsWholeNumber(const Value: Single): Boolean;
     class function HasPoint(const Points: TArray<TLayoutPointF>; const X, Y: Single): Boolean;
@@ -26,6 +27,24 @@ type
 
     [Test]
     procedure Render_SourceRun_IsNotPainted;
+
+    [Test]
+    procedure Render_TextRunEndingAtViewportTop_IsCulled;
+
+    [Test]
+    procedure Render_TextRunEndingAtViewportTop_KeepTouching_IsPainted;
+
+    [Test]
+    procedure Render_ZeroHeightLineOnViewportTop_IsPainted;
+
+    [Test]
+    procedure Render_Scroller_DrawsTrackAndThumb;
+
+    [Test]
+    procedure Render_FittedScroller_DrawsNoScrollBar;
+
+    [Test]
+    procedure Render_FittedScroller_ShrinksContentIntoBand;
 
     [Test]
     procedure Render_DisplayListWithPolygon_InvokesFillPolygonWithPoints;
@@ -88,11 +107,20 @@ const
   MarkerLeft = 20.0;
   MarkerTop = 20.0;
   MarkerSize = 10.0;
+  ScrollerWidth = 100.0;
+  ScrollerHeight = 30.0;
+  ScrollerContentWidth = 300.0;
+  RunBeyondBandLeft = 200.0;
+  RunBaseline = 12.0;
+  RunFontSize = 15.0;
 
 type
   TRecordingPainter = class(TInterfacedObject, IPainter)
   private
     FDrawTextRunCount: Integer;
+    FLastTextTopLeft: TLayoutPointF;
+    FLastTextFont: TMarkdownFontStyle;
+    FFillRectCount: Integer;
     FDrawRectCount: Integer;
     FLastRectBounds: TLayoutRectF;
     FLastRectStrokeWidth: Single;
@@ -130,6 +158,9 @@ type
     procedure RestoreState;
     property FillPolygonCount: Integer read FFillPolygonCount;
     property DrawTextRunCount: Integer read FDrawTextRunCount;
+    property LastTextTopLeft: TLayoutPointF read FLastTextTopLeft;
+    property LastTextFont: TMarkdownFontStyle read FLastTextFont;
+    property FillRectCount: Integer read FFillRectCount;
     property DrawRectCount: Integer read FDrawRectCount;
     property LastRectBounds: TLayoutRectF read FLastRectBounds;
     property LastRectStrokeWidth: Single read FLastRectStrokeWidth;
@@ -165,10 +196,13 @@ procedure TRecordingPainter.DrawTextRun(const TopLeft: TLayoutPointF; const Text
   const Font: TMarkdownFontStyle; const Color: TLayoutColor);
 begin
   Inc(FDrawTextRunCount);
+  FLastTextTopLeft := TopLeft;
+  FLastTextFont := Font;
 end;
 
 procedure TRecordingPainter.FillRect(const Bounds: TLayoutRectF; const Color: TLayoutColor);
 begin
+  Inc(FFillRectCount);
 end;
 
 procedure TRecordingPainter.DrawRect(const Bounds: TLayoutRectF; const Color: TLayoutColor; const StrokeWidth: Single);
@@ -241,6 +275,23 @@ begin
   var NoBlocks: TArray<TLayoutBlockInfo>;
   var NoRecomputed: TArray<Integer>;
   Result := TMarkdownDisplayList.Create(Items, NoBlocks, DisplaySize, DisplaySize, DisplaySize, NoRecomputed);
+end;
+
+// A band as wide as the viewport whose content is three times as wide, with a
+// run of text far past the right edge of the band.
+class function TMarkdownLayoutRendererTests.WideScrollerList: IMarkdownDisplayList;
+begin
+  const Band = TLayoutRectF.Create(0, 0, ScrollerWidth, ScrollerHeight);
+  const Scroller: IDisplayItem = TDisplayScroller.Create(Band, nil, 1, ScrollerContentWidth, 0, 0);
+  const Run: IDisplayItem = TDisplayTextRun.Create(
+    TLayoutRectF.Create(RunBeyondBandLeft, 0, ScrollerContentWidth, 20), nil, 'text',
+    TMarkdownFontStyle.Create('Test', RunFontSize), $FF000000, RunBaseline, 0);
+
+  var Items: TArray<IDisplayItem> := [Scroller, Run];
+  var NoBlocks: TArray<TLayoutBlockInfo>;
+  var NoRecomputed: TArray<Integer>;
+  Result := TMarkdownDisplayList.Create(Items, NoBlocks, ScrollerWidth, ScrollerContentWidth, ScrollerHeight,
+    NoRecomputed);
 end;
 
 class function TMarkdownLayoutRendererTests.AllInside(const Points: TArray<TLayoutPointF>;
@@ -319,6 +370,85 @@ begin
     TLayoutRectF.Create(0, 0, DisplaySize, DisplaySize), 0);
 
   Assert.AreEqual(0, Painter.DrawTextRunCount);
+end;
+
+procedure TMarkdownLayoutRendererTests.Render_TextRunEndingAtViewportTop_IsCulled;
+begin
+  const Painter = TRecordingPainter.Create;
+  const PainterLifetime: IPainter = Painter;
+  const Run = TDisplayTextRun.Create(TLayoutRectF.Create(0, 0, 40, 20), nil, 'text',
+    TMarkdownFontStyle.Create('Test', 16), $FF000000, 12, 0);
+
+  TMarkdownDisplayListRenderer.Render(DisplayListWith(Run), PainterLifetime,
+    TLayoutRectF.Create(0, 20, DisplaySize, DisplaySize), 0, TMarkdownViewportCulling.DropTouching);
+
+  Assert.AreEqual(0, Painter.DrawTextRunCount);
+end;
+
+procedure TMarkdownLayoutRendererTests.Render_TextRunEndingAtViewportTop_KeepTouching_IsPainted;
+begin
+  const Painter = TRecordingPainter.Create;
+  const PainterLifetime: IPainter = Painter;
+  const Run = TDisplayTextRun.Create(TLayoutRectF.Create(0, 0, 40, 20), nil, 'text',
+    TMarkdownFontStyle.Create('Test', 16), $FF000000, 12, 0);
+
+  TMarkdownDisplayListRenderer.Render(DisplayListWith(Run), PainterLifetime,
+    TLayoutRectF.Create(0, 20, DisplaySize, DisplaySize), 0);
+
+  Assert.AreEqual(1, Painter.DrawTextRunCount, 'On screen an item touching the viewport is still drawn');
+end;
+
+procedure TMarkdownLayoutRendererTests.Render_ZeroHeightLineOnViewportTop_IsPainted;
+begin
+  const Painter = TRecordingPainter.Create;
+  const PainterLifetime: IPainter = Painter;
+  const Line = TDisplayLine.Create(TLayoutRectF.Create(0, 20, 40, 20), nil, TLayoutPointF.Create(0, 20),
+    TLayoutPointF.Create(40, 20), OpaqueStrokeColor, 1);
+
+  TMarkdownDisplayListRenderer.Render(DisplayListWith(Line), PainterLifetime,
+    TLayoutRectF.Create(0, 20, DisplaySize, DisplaySize), 0);
+
+  Assert.AreEqual(1, Painter.DrawLineCount, 'A zero-height line on the viewport top is drawn');
+end;
+
+procedure TMarkdownLayoutRendererTests.Render_Scroller_DrawsTrackAndThumb;
+begin
+  const Painter = TRecordingPainter.Create;
+  const PainterLifetime: IPainter = Painter;
+
+  TMarkdownDisplayListRenderer.Render(WideScrollerList, PainterLifetime,
+    TLayoutRectF.Create(0, 0, ScrollerWidth, DisplaySize), TransparentColor);
+
+  Assert.AreEqual(2, Painter.FillRectCount, 'the track and the thumb');
+end;
+
+procedure TMarkdownLayoutRendererTests.Render_FittedScroller_DrawsNoScrollBar;
+begin
+  const Painter = TRecordingPainter.Create;
+  const PainterLifetime: IPainter = Painter;
+
+  TMarkdownDisplayListRenderer.Render(WideScrollerList, PainterLifetime,
+    TLayoutRectF.Create(0, 0, ScrollerWidth, DisplaySize), TransparentColor,
+    TMarkdownViewportCulling.DropTouching, TMarkdownScrollerRendering.FitToWidth);
+
+  Assert.AreEqual(0, Painter.FillRectCount, 'Paper does not scroll');
+  Assert.AreEqual(1, Painter.DrawTextRunCount, 'The content is drawn');
+end;
+
+procedure TMarkdownLayoutRendererTests.Render_FittedScroller_ShrinksContentIntoBand;
+begin
+  const Painter = TRecordingPainter.Create;
+  const PainterLifetime: IPainter = Painter;
+
+  TMarkdownDisplayListRenderer.Render(WideScrollerList, PainterLifetime,
+    TLayoutRectF.Create(0, 0, ScrollerWidth, DisplaySize), TransparentColor,
+    TMarkdownViewportCulling.DropTouching, TMarkdownScrollerRendering.FitToWidth);
+
+  const Scale = ScrollerWidth / ScrollerContentWidth;
+  Assert.AreEqual(Single(RunBeyondBandLeft * Scale), Painter.LastTextTopLeft.X, 0.01,
+    'The run past the edge of the band moves into it');
+  Assert.AreEqual(Single(RunBaseline * Scale), Painter.LastTextTopLeft.Y, 0.01, 'The content keeps the top of the band');
+  Assert.AreEqual(Single(RunFontSize * Scale), Painter.LastTextFont.Size, 0.01, 'The text shrinks with it');
 end;
 
 procedure TMarkdownLayoutRendererTests.Render_DisplayListWithPolygon_InvokesFillPolygonWithPoints;
