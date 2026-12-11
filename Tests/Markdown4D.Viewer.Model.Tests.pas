@@ -507,6 +507,12 @@ type
     procedure ToggledDisclosures_HandedBack_ReopensSection;
 
     [Test]
+    procedure ExtensionData_Nil_Raises;
+
+    [Test]
+    procedure ExtensionData_Set_LaysOutAgainWithIt;
+
+    [Test]
     procedure TryGetDisclosureAt_PointBelowSummary_ReturnsFalse;
 
     [Test]
@@ -568,7 +574,9 @@ uses
   Markdown4D.Ast,
   Markdown4D.Ast.Interfaces,
   Markdown4D.Extensions.Interfaces,
+  Markdown4D.Defines,
   Markdown4D.Layout.BlockOverride,
+  Markdown4D.Layout.ExtensionData,
   Markdown4D.Layout.FakeMeasurer,
   Markdown4D.Layout.HitTest,
   Markdown4D.Tests.FailingExtensions,
@@ -2233,6 +2241,33 @@ begin
   FModel.ToggledDisclosures := Toggled;
 
   Assert.IsTrue(TMarkdownTestDisplayListHelpers.ShowsText(FModel.DisplayList, SectionContentText));
+end;
+
+procedure TMarkdownViewerModelTests.ExtensionData_Nil_Raises;
+begin
+  const Previous = FModel.ExtensionData;
+
+  Assert.WillRaise(
+    procedure
+    begin
+      FModel.ExtensionData := nil;
+    end,
+    EMarkdownError,
+    'Block overrides read the extension data without checking for nil');
+  Assert.IsTrue(FModel.ExtensionData = Previous, 'The model keeps what it had');
+end;
+
+procedure TMarkdownViewerModelTests.ExtensionData_Set_LaysOutAgainWithIt;
+begin
+  FModel.SetViewport(DefaultWidth, DefaultHeight);
+  FModel.Text := 'alpha';
+  const LayoutsBefore = FModel.LayoutCount;
+  const Data: IMarkdownExtensionData = TMarkdownExtensionData.Create;
+
+  FModel.ExtensionData := Data;
+
+  Assert.IsTrue(FModel.ExtensionData = Data);
+  Assert.AreEqual(LayoutsBefore + 1, FModel.LayoutCount, 'Block overrides draw again from the new data');
 end;
 
 procedure TMarkdownViewerModelTests.TryGetDisclosureAt_PointBelowSummary_ReturnsFalse;

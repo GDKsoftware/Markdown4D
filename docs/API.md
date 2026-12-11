@@ -20,6 +20,7 @@ All public enumerations are scoped (`{$SCOPEDENUMS ON}`), so qualify them:
 - [Math](#math)
 - [Incremental parser](#incremental-parser)
 - [Viewer components](#viewer-components)
+- [Printing](#printing)
 - [Editor components](#editor-components)
 - [Translating](#translating)
 - [Drawing SVG](#drawing-svg)
@@ -354,6 +355,11 @@ resource or let users edit it. A theme saved before `blockSpacing` and
 `thematicBreakSpacing` existed does not load; add those two keys. The colours a
 theme does not contain come from the preset, light or dark, that its background
 matches.
+
+`ForPrinting` returns a copy for paper, which you own: a theme whose background
+counts as dark by the same test gives way to the light preset, any other keeps
+its fonts and colours, and `ContentPadding` is 0 because the page margins take
+its place.
 
 ```pascal
 uses
@@ -859,6 +865,8 @@ same.
 | `LayoutCount: Integer` | Advances on every relayout (first width, resize, arriving images), so a host can notice layout-derived state going stale |
 | `DisplayList: IMarkdownDisplayList` | The rendered primitives, for advanced hosts |
 | `KeyConvention: TMarkdownKeyConvention` | FMX only. Which shortcuts the context menu shows: `MacOS` (Cmd) on macOS and iOS, `Windows` (Ctrl) elsewhere, set at creation. The keys work under both (see [Keyboard](#keyboard)) |
+| `Print([const Title])` | VCL only. Print the document on the default printer, see [Printing](#printing) |
+| `CreatePrintDocument: TMarkdownPrintDocument` | VCL only. The document as it is shown, ready to be cut into pages; the caller frees it, before the viewer |
 
 ### Events
 
@@ -995,6 +1003,53 @@ Viewer.Align := alClient;
 Viewer.ThemePreset := TMarkdownThemePreset.Dark;
 Viewer.Text := '# Welcome'#10#10 + 'This is **Markdown4D**.';
 ```
+
+## Printing
+
+The VCL viewer prints what it shows: the same text, the same sections opened or
+closed, the images that have arrived. Dark themes print with the light preset;
+other themes keep their fonts and colours. A line of text or an image that does
+not fit on what is left of a page moves on to the next page whole. It is cut
+only when it is taller than a page, or when nothing but blank space comes before
+it on its page, since moving it on would leave that page empty. A chart or a
+diagram moves on whole unless it is taller than a page, and a heading moves on
+with the line that follows it.
+Paper does not scroll: a formula wider than the column is shrunk to its width.
+
+```pascal
+Viewer.Print('Release notes');
+```
+
+`TMarkdownPrintDocument` (unit `Markdown4D.Vcl.PrintDocument`) is the part that
+does the work, for hosts that bring their own page frame:
+
+| Member | Description |
+|--------|-------------|
+| `Create([const Theme])` | Copies `Theme` with `ForPrinting` (see [Theme](#theme)); nil prints with the light preset. The caller frees the document |
+| `Text: string` | The markdown to print |
+| `ToggledSections: TArray<Integer>` | The `details` sections the reader opened or closed, as the viewer keeps them; `LayOut` prints with them, and an empty array prints every section as the markdown sets it |
+| `ImageResolver: TMarkdownVclImageResolver` | Supplies the picture for a source, at its own size; an image it cannot supply prints as an empty frame |
+| `BrokenImageQuery: TMarkdownVclBrokenImageQuery` | Tells whether an image failed to load, so it prints as a broken frame |
+| `ExtensionData: IMarkdownExtensionData` | What extensions keep for the document; `CreatePrintDocument` hands over the viewer's own, so block overrides draw the page as they draw the viewer. Setting it lays the document out again; nil raises `EMarkdownError` |
+| `OnExtensionError: TMarkdownExtensionErrorEvent` | Raised when an extension fails while the document is laid out, as on the viewer |
+| `MarginMillimeters: Single` | The margin `Print` keeps on every side, 15 mm by default; it grows to the strip the printer cannot reach |
+| `LayOut(ContentWidth, UnitsPerInch)` | Lay the document out for a column `ContentWidth` wide, measured in units of which `UnitsPerInch` make an inch (254 for tenths of a millimetre). Raises `EMarkdownError` for a width or a `UnitsPerInch` of zero or less |
+| `Pages(PageHeight): TArray<TMarkdownPageSpan>` | Cut it into pages of at most `PageHeight` layout units; each span gives `Top`, `Bottom` and `Height` |
+| `NextPageBottom(Top, AvailableHeight)` | Where the page that starts at `Top` ends, for pages of different heights |
+| `ToLayoutUnits(Value, UnitsPerInch)` | Convert a length of the page into layout units. Raises `EMarkdownError` for a `UnitsPerInch` of zero or less |
+| `RenderSlice(Canvas, Target, Span)` | Draw one page into `Target`, scaled to its width |
+| `CreateSliceMetafile(Span)` / `SliceTarget(Target, Span)` | The page as a metafile, `SliceUnitsPerLayoutUnit` units to a layout unit, and the rectangle it fills in `Target` at the scale at which the column fills its width, for hosts that draw pictures themselves. The caller frees the metafile |
+| `Print(Printer[, Title])` | Lay out and print the whole document on `Printer`, with `MarginMillimeters` on every side; `Title` names the job in the print queue |
+| `PixelsPerInch: Integer` | Layout units per inch, as a viewer at 100 percent |
+| `ContentWidth: Single` / `ContentHeight: Single` | The size of the laid-out document in layout units |
+| `Theme: TMarkdownTheme` | The copy of the theme the document is laid out with; the document owns it |
+| `Document: IMarkdownDocument` / `DisplayList: IMarkdownDisplayList` | The parsed document and the laid-out primitives, for advanced hosts |
+
+`Pages`, `NextPageBottom`, `ContentHeight` and the slice members raise
+`EMarkdownError` until `LayOut` has run.
+
+Text is recorded with the advance of every character as it was measured for the
+layout, so it keeps its place at any printer resolution.
 
 ## Editor components
 

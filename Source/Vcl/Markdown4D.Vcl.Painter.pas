@@ -46,6 +46,7 @@ type
       // reaches into.
       WedgeBufferMargin = 2;
       UnsupportedTextRenderingMessage = 'Unsupported text rendering: %d';
+      InvalidLayoutScaleMessage = 'The layout scale must be at least 1: %d';
     var
       FCanvas: TCanvas;
       FPixelsPerInch: Integer;
@@ -65,6 +66,8 @@ type
       FDirectWriteText: TMarkdownDirectWriteText;
       FOwnsDirectWriteText: Boolean;
       FPendingRuns: TList<TMarkdownDirectWriteRun>;
+      FLayoutScale: Integer;
+      FClipWithRegion: Boolean;
     procedure SetTextRendering(const Value: TMarkdownTextRendering);
     procedure FlushText;
     function TextWidth(const Text: string; const Font: TMarkdownFontStyle): Single;
@@ -87,6 +90,9 @@ type
     procedure DrawResolvedImage(const Bounds: TLayoutRectF; const Graphic: TGraphic; const SourceRect: TLayoutRectF);
     procedure BlitBitmap(const Bounds: TLayoutRectF; const Bitmap: TBitmap; const SourceRect: TLayoutRectF);
     procedure BlendRaster(const Raster: TMarkdownPixelRaster; const Left, Top: Integer);
+    procedure SetLayoutScale(const Value: Integer);
+    function LayoutAdvances(const Text: string; const Font: TMarkdownFontStyle): TArray<Integer>;
+    procedure IntersectClipRegion(const DeviceBounds: TRect);
     procedure DrawImagePlaceholder(const Bounds: TLayoutRectF);
     procedure DrawBrokenImagePlaceholder(const Bounds: TLayoutRectF);
     procedure BlendContours(const Contours: TArray<TArray<TLayoutPointF>>; const Color: TLayoutColor);
@@ -137,6 +143,20 @@ type
     property BrokenImageQuery: TMarkdownVclBrokenImageQuery read FBrokenImageQuery write FBrokenImageQuery;
     /// <summary>How text is measured and drawn. Changing it drops the measured widths.</summary>
     property TextRendering: TMarkdownTextRendering read FTextRendering write SetTextRendering;
+    /// <summary>
+    /// How many units of the canvas make one unit of the layout the painter draws. The
+    /// coordinates and font sizes it is given are already in units of the canvas; GDI
+    /// text keeps the advance of every character as measured at the layout size, so a
+    /// run fills the width the layout gave it, and the frames of missing images keep
+    /// their width. 1 suits a screen; more records a page at a finer resolution.
+    /// </summary>
+    property LayoutScale: Integer read FLayoutScale write SetLayoutScale;
+    /// <summary>
+    /// Clips with a region in device units rather than a clip rectangle. Some readers
+    /// of a recorded metafile place a clip rectangle without the offset they give
+    /// everything else.
+    /// </summary>
+    property ClipWithRegion: Boolean read FClipWithRegion write FClipWithRegion;
   end;
 
 implementation
@@ -161,6 +181,7 @@ begin
   FSavedStates := TStack<Integer>.Create;
   FFamilyCache := TDictionary<string, string>.Create;
   FMetricsCache := TDictionary<string, TTextMetric>.Create;
+  FLayoutScale := 1;
 end;
 
 destructor TMarkdownVclPainter.Destroy;
@@ -274,6 +295,8 @@ end;
 procedure TMarkdownVclPainter.DrawGdiText(const Left, BaselineY: Single; const Text: string;
                                           const Font: TMarkdownFontStyle; const Color: TLayoutColor);
 begin
+  const Advances = LayoutAdvances(Text, Font);
+
   ApplyFont(Font);
   FCanvas.Font.Color := ToVclColor(Color);
   FCanvas.Brush.Style := bsClear;
@@ -282,8 +305,33 @@ begin
   const PreviousAlign = GetTextAlign(Handle);
   SetTextAlign(Handle, TA_LEFT or TA_BASELINE);
   SetBkMode(Handle, TRANSPARENT);
-  ExtTextOut(Handle, Round(Left), Round(BaselineY), 0, nil, PChar(Text), Length(Text), nil);
+  if Length(Advances) = 0 then
+    ExtTextOut(Handle, Round(Left), Round(BaselineY), 0, nil, PChar(Text), Length(Text), nil)
+  else
+    ExtTextOut(Handle, Round(Left), Round(BaselineY), 0, nil, PChar(Text), Length(Text), @Advances[0]);
   SetTextAlign(Handle, PreviousAlign);
+end;
+
+// GDI rounds the advance of every character to a whole unit at the size it
+// draws; at a size LayoutScale times the one the layout measured, the run
+// would no longer end where the layout ends it. Empty leaves them to GDI.
+function TMarkdownVclPainter.LayoutAdvances(const Text: string; const Font: TMarkdownFontStyle): TArray<Integer>;
+begin
+  Result := [];
+  if (FLayoutScale = 1) or Text.IsEmpty then
+    Exit;
+
+  var LayoutFont := Font;
+  LayoutFont.Size := Font.Size / FLayoutScale;
+  const Edges = GdiCharacterEdges(Text, LayoutFont);
+
+  SetLength(Result, Length(Edges));
+  var PreviousEdge: Single := 0;
+  for var CharIndex := 0 to High(Edges) do
+  begin
+    Result[CharIndex] := Round((Edges[CharIndex] - PreviousEdge) * FLayoutScale);
+    PreviousEdge := Edges[CharIndex];
+  end;
 end;
 
 procedure TMarkdownVclPainter.SetTextRendering(const Value: TMarkdownTextRendering);
@@ -294,6 +342,14 @@ begin
   FlushText;
   FTextRendering := Value;
   FreeAndNil(FMeasureCache);
+end;
+
+procedure TMarkdownVclPainter.SetLayoutScale(const Value: Integer);
+begin
+  if Value < 1 then
+    raise EMarkdownError.CreateFmt(InvalidLayoutScaleMessage, [Value]);
+
+  FLayoutScale := Value;
 end;
 
 // Text drawn through DirectWrite waits until something else is drawn, so the runs
@@ -472,16 +528,17 @@ end;
 
 procedure TMarkdownVclPainter.DrawImagePlaceholder(const Bounds: TLayoutRectF);
 begin
-  DrawRect(Bounds, PlaceholderBorderColor, PlaceholderStrokeWidth);
+  DrawRect(Bounds, PlaceholderBorderColor, PlaceholderStrokeWidth * FLayoutScale);
 end;
 
 procedure TMarkdownVclPainter.DrawBrokenImagePlaceholder(const Bounds: TLayoutRectF);
 begin
-  DrawRect(Bounds, PlaceholderBorderColor, PlaceholderStrokeWidth);
+  const StrokeWidth = PlaceholderStrokeWidth * FLayoutScale;
+  DrawRect(Bounds, PlaceholderBorderColor, StrokeWidth);
   DrawLine(TLayoutPointF.Create(Bounds.Left, Bounds.Top), TLayoutPointF.Create(Bounds.Right, Bounds.Bottom),
-    BrokenImageCrossColor, PlaceholderStrokeWidth);
+    BrokenImageCrossColor, StrokeWidth);
   DrawLine(TLayoutPointF.Create(Bounds.Right, Bounds.Top), TLayoutPointF.Create(Bounds.Left, Bounds.Bottom),
-    BrokenImageCrossColor, PlaceholderStrokeWidth);
+    BrokenImageCrossColor, StrokeWidth);
 end;
 
 procedure TMarkdownVclPainter.FillWedge(const Center: TLayoutPointF;
@@ -765,8 +822,30 @@ procedure TMarkdownVclPainter.SetClip(const Bounds: TLayoutRectF);
 begin
   FlushText;
 
-  const Dest = ToDeviceRect(Bounds);
-  IntersectClipRect(FCanvas.Handle, Dest.Left, Dest.Top, Dest.Right, Dest.Bottom);
+  const DeviceBounds = ToDeviceRect(Bounds);
+  if FClipWithRegion then
+  begin
+    IntersectClipRegion(DeviceBounds);
+  end
+  else
+  begin
+    IntersectClipRect(FCanvas.Handle, DeviceBounds.Left, DeviceBounds.Top, DeviceBounds.Right, DeviceBounds.Bottom);
+  end;
+end;
+
+procedure TMarkdownVclPainter.IntersectClipRegion(const DeviceBounds: TRect);
+begin
+  var Corners: array[0..1] of TPoint;
+  Corners[0] := DeviceBounds.TopLeft;
+  Corners[1] := DeviceBounds.BottomRight;
+  LPtoDP(FCanvas.Handle, Corners, Length(Corners));
+
+  const Region = CreateRectRgn(Corners[0].X, Corners[0].Y, Corners[1].X, Corners[1].Y);
+  try
+    ExtSelectClipRgn(FCanvas.Handle, Region, RGN_AND);
+  finally
+    DeleteObject(Region);
+  end;
 end;
 
 procedure TMarkdownVclPainter.RestoreState;

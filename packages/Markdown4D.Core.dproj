@@ -187,6 +187,8 @@
         <DCCReference Include="..\Source\Layout\Markdown4D.Layout.Interfaces.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Layout.Primitives.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Layout.Renderer.pas"/>
+        <DCCReference Include="..\Source\Layout\Markdown4D.Layout.OffsetPainter.pas"/>
+        <DCCReference Include="..\Source\Layout\Markdown4D.Layout.Pagination.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Image.Rasterizer.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Image.Filters.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Image.Svg.Xml.pas"/>
