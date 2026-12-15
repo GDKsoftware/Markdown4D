@@ -1040,6 +1040,7 @@ does the work, for hosts that bring their own page frame:
 | `RenderSlice(Canvas, Target, Span)` | Draw one page into `Target`, scaled to its width |
 | `CreateSliceMetafile(Span)` / `SliceTarget(Target, Span)` | The page as a metafile, `SliceUnitsPerLayoutUnit` units to a layout unit, and the rectangle it fills in `Target` at the scale at which the column fills its width, for hosts that draw pictures themselves. The caller frees the metafile |
 | `Print(Printer[, Title])` | Lay out and print the whole document on `Printer`, with `MarginMillimeters` on every side; `Title` names the job in the print queue |
+| `CalculateContentRect(PrintableSize, PaperSize, PrintableOrigin, Margin)` | Class function. The page less `Margin` on every side, relative to the printable area of the device, all in device units; a margin narrower than the strip the printer cannot reach grows to that strip |
 | `PixelsPerInch: Integer` | Layout units per inch, as a viewer at 100 percent |
 | `ContentWidth: Single` / `ContentHeight: Single` | The size of the laid-out document in layout units |
 | `Theme: TMarkdownTheme` | The copy of the theme the document is laid out with; the document owns it |

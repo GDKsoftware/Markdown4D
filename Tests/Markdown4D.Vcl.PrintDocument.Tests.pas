@@ -47,6 +47,11 @@ type
       BoxThenText = '```box'#10'```'#10#10'after';
       SampleMarkdown = '# Title'#10#10'Some **bold** text and a list:'#10#10'- one'#10'- two'#10;
       SectionContentText = 'Body';
+      PaperWidth = 2480;
+      PaperHeight = 3508;
+      PrintableLeft = 50;
+      PrintableTop = 60;
+      PrintableHeight = 3388;
       ClosedSectionMarkdown = '<details>'#10'<summary>More</summary>'#10#10 + SectionContentText + #10#10'</details>';
     class function Paragraphs(const Count: Integer): string;
     class function CreateLaidOutDocument(const Markdown: string): TMarkdownPrintDocument;
@@ -134,6 +139,12 @@ type
 
     [Test]
     procedure CreateSliceMetafile_MissingImage_KeepsFrameOneLayoutUnitWide;
+
+    [Test]
+    [TestCase('MarginWiderThanUnprintableStrips', '2380,177,127,117,2253,3271')]
+    [TestCase('MarginNarrowerThanUnprintableStrips', '2380,20,0,0,2380,3388')]
+    [TestCase('MarginBetweenLeftAndRightStrip', '2330,80,30,20,2330,3368')]
+    procedure CalculateContentRect_PerMargin_KeepsMarginFromPaperEdge(const PrintableWidth, Margin, ExpectedLeft, ExpectedTop, ExpectedRight, ExpectedBottom: Integer);
 
     [Test]
     procedure CreatePrintDocument_FromViewer_CopiesTextAndTheme;
@@ -842,6 +853,21 @@ begin
   finally
     Document.Free;
   end;
+end;
+
+procedure TMarkdownVclPrintDocumentTests.CalculateContentRect_PerMargin_KeepsMarginFromPaperEdge(const PrintableWidth, Margin, ExpectedLeft, ExpectedTop, ExpectedRight, ExpectedBottom: Integer);
+begin
+  const PrintableSize   = TSize.Create(PrintableWidth, PrintableHeight);
+  const PaperSize       = TSize.Create(PaperWidth, PaperHeight);
+  const PrintableOrigin = TPoint.Create(PrintableLeft, PrintableTop);
+  const MarginSize      = TSize.Create(Margin, Margin);
+
+  const Content = TMarkdownPrintDocument.CalculateContentRect(PrintableSize, PaperSize, PrintableOrigin, MarginSize);
+
+  Assert.AreEqual(ExpectedLeft, Content.Left);
+  Assert.AreEqual(ExpectedTop, Content.Top);
+  Assert.AreEqual(ExpectedRight, Content.Right);
+  Assert.AreEqual(ExpectedBottom, Content.Bottom);
 end;
 
 procedure TMarkdownVclPrintDocumentTests.CreatePrintDocument_FromViewer_CopiesTextAndTheme;

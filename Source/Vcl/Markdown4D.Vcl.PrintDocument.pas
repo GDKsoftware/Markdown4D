@@ -89,6 +89,12 @@ type
       /// </summary>
       SliceUnitsPerLayoutUnit = 4;
     /// <summary>
+    /// The page less <c>Margin</c> on every side, relative to the printable area, which
+    /// lies at <c>PrintableOrigin</c> on a sheet of <c>PaperSize</c>; all in device units.
+    /// A margin narrower than the strip the printer cannot reach grows to that strip.
+    /// </summary>
+    class function CalculateContentRect(const PrintableSize, PaperSize: TSize; const PrintableOrigin: TPoint; const Margin: TSize): TRect; static;
+    /// <summary>
     /// <c>Theme</c> is copied; a dark theme is replaced by the light preset, because
     /// paper is white. The content padding of the theme is dropped: the page margins
     /// take its place. Nil prints with the light preset.
@@ -402,24 +408,37 @@ begin
   end;
 end;
 
-// The page less the margins, in the coordinates of the printer canvas, which
-// start at the edge of the printable area rather than of the paper. A margin
-// narrower than the strip the printer cannot reach grows to that strip.
+// The coordinates of the printer canvas start at the edge of the printable
+// area rather than of the paper.
 function TMarkdownPrintDocument.PrinterContentRect(const Printer: TPrinter): TRect;
 begin
-  const Handle = Printer.Handle;
-  const Resolution = DevicePixelsPerInch(Printer.Canvas);
-  const OffsetX = GetDeviceCaps(Handle, PHYSICALOFFSETX);
-  const OffsetY = GetDeviceCaps(Handle, PHYSICALOFFSETY);
-  const UnprintableRight = GetDeviceCaps(Handle, PHYSICALWIDTH) - OffsetX - Printer.PageWidth;
-  const UnprintableBottom = GetDeviceCaps(Handle, PHYSICALHEIGHT) - OffsetY - Printer.PageHeight;
-  const MarginX = Round(FMarginMillimeters / MillimetersPerInch * Resolution.X);
-  const MarginY = Round(FMarginMillimeters / MillimetersPerInch * Resolution.Y);
+  const Handle          = Printer.Handle;
+  const Resolution      = DevicePixelsPerInch(Printer.Canvas);
+  const PrintableSize   = TSize.Create(Printer.PageWidth, Printer.PageHeight);
+  const PaperWidth      = GetDeviceCaps(Handle, PHYSICALWIDTH);
+  const PaperHeight     = GetDeviceCaps(Handle, PHYSICALHEIGHT);
+  const PaperSize       = TSize.Create(PaperWidth, PaperHeight);
+  const OffsetX         = GetDeviceCaps(Handle, PHYSICALOFFSETX);
+  const OffsetY         = GetDeviceCaps(Handle, PHYSICALOFFSETY);
+  const PrintableOrigin = TPoint.Create(OffsetX, OffsetY);
+  const MarginX         = Round(FMarginMillimeters / MillimetersPerInch * Resolution.X);
+  const MarginY         = Round(FMarginMillimeters / MillimetersPerInch * Resolution.Y);
+  const Margin          = TSize.Create(MarginX, MarginY);
 
-  Result := TRect.Create(Max(MarginX, OffsetX) - OffsetX,
-                         Max(MarginY, OffsetY) - OffsetY,
-                         Printer.PageWidth - (Max(MarginX, UnprintableRight) - UnprintableRight),
-                         Printer.PageHeight - (Max(MarginY, UnprintableBottom) - UnprintableBottom));
+  Result := CalculateContentRect(PrintableSize, PaperSize, PrintableOrigin, Margin);
+end;
+
+class function TMarkdownPrintDocument.CalculateContentRect(const PrintableSize, PaperSize: TSize; const PrintableOrigin: TPoint; const Margin: TSize): TRect;
+begin
+  const UnprintableRight  = PaperSize.cx - PrintableOrigin.X - PrintableSize.cx;
+  const UnprintableBottom = PaperSize.cy - PrintableOrigin.Y - PrintableSize.cy;
+
+  const Left   = Max(Margin.cx, PrintableOrigin.X) - PrintableOrigin.X;
+  const Top    = Max(Margin.cy, PrintableOrigin.Y) - PrintableOrigin.Y;
+  const Right  = PrintableSize.cx - (Max(Margin.cx, UnprintableRight) - UnprintableRight);
+  const Bottom = PrintableSize.cy - (Max(Margin.cy, UnprintableBottom) - UnprintableBottom);
+
+  Result := TRect.Create(Left, Top, Right, Bottom);
 end;
 
 class function TMarkdownPrintDocument.DevicePixelsPerInch(const Canvas: TCanvas): TPoint;
