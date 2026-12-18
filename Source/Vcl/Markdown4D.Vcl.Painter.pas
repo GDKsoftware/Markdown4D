@@ -40,7 +40,7 @@ type
     const
       OpaqueAlpha = $FF;
       PlaceholderBorderColor = TLayoutColor($FF9E9E9E);
-      PlaceholderStrokeWidth = 1.0;
+      PlaceholderStrokeWidth = 1;
       BrokenImageCrossColor = TLayoutColor($FFC0392B);
       // Room around a wedge or a stroke for the pixels its anti-aliased edge
       // reaches into.
@@ -93,6 +93,7 @@ type
     procedure SetLayoutScale(const Value: Integer);
     function LayoutAdvances(const Text: string; const Font: TMarkdownFontStyle): TArray<Integer>;
     procedure IntersectClipRegion(const DeviceBounds: TRect);
+    procedure DrawPlaceholderFrame(const Bounds: TLayoutRectF; const StrokeWidth: Integer);
     procedure DrawImagePlaceholder(const Bounds: TLayoutRectF);
     procedure DrawBrokenImagePlaceholder(const Bounds: TLayoutRectF);
     procedure BlendContours(const Contours: TArray<TArray<TLayoutPointF>>; const Color: TLayoutColor);
@@ -104,6 +105,22 @@ type
     class function ToVclColor(const Color: TLayoutColor): TColor;
     class function ToDeviceRect(const Bounds: TLayoutRectF): TRect;
     class function OpaqueBlendFunction: TBlendFunction;
+
+  protected
+    /// <summary>
+    /// How many units of the canvas make one unit of the layout the painter draws. The
+    /// coordinates and font sizes it is given are already in units of the canvas; GDI
+    /// text keeps the advance of every character as measured at the layout size, so a
+    /// run fills the width the layout gave it, and the frames of missing images keep
+    /// their width. 1 suits a screen; more records a page at a finer resolution.
+    /// </summary>
+    property LayoutScale: Integer read FLayoutScale write SetLayoutScale;
+    /// <summary>
+    /// Clips with a region in device units rather than a clip rectangle. Some readers
+    /// of a recorded metafile place a clip rectangle without the offset they give
+    /// everything else.
+    /// </summary>
+    property ClipWithRegion: Boolean read FClipWithRegion write FClipWithRegion;
 
   public
     /// <summary>
@@ -143,20 +160,6 @@ type
     property BrokenImageQuery: TMarkdownVclBrokenImageQuery read FBrokenImageQuery write FBrokenImageQuery;
     /// <summary>How text is measured and drawn. Changing it drops the measured widths.</summary>
     property TextRendering: TMarkdownTextRendering read FTextRendering write SetTextRendering;
-    /// <summary>
-    /// How many units of the canvas make one unit of the layout the painter draws. The
-    /// coordinates and font sizes it is given are already in units of the canvas; GDI
-    /// text keeps the advance of every character as measured at the layout size, so a
-    /// run fills the width the layout gave it, and the frames of missing images keep
-    /// their width. 1 suits a screen; more records a page at a finer resolution.
-    /// </summary>
-    property LayoutScale: Integer read FLayoutScale write SetLayoutScale;
-    /// <summary>
-    /// Clips with a region in device units rather than a clip rectangle. Some readers
-    /// of a recorded metafile place a clip rectangle without the offset they give
-    /// everything else.
-    /// </summary>
-    property ClipWithRegion: Boolean read FClipWithRegion write FClipWithRegion;
   end;
 
 implementation
@@ -526,15 +529,30 @@ begin
     Source.Left, Source.Top, Source.Width, Source.Height, SRCCOPY);
 end;
 
+// Filled strips rather than a pen: an image is clipped to its bounds, and when a
+// recorded page is scaled GDI may round the centre of a pen along the right and
+// bottom edges onto the clip, which loses them.
+procedure TMarkdownVclPainter.DrawPlaceholderFrame(const Bounds: TLayoutRectF; const StrokeWidth: Integer);
+begin
+  const Frame = ToDeviceRect(Bounds);
+  const InnerRight = Frame.Right - StrokeWidth;
+  const InnerBottom = Frame.Bottom - StrokeWidth;
+
+  FillRect(TLayoutRectF.Create(Frame.Left, Frame.Top, Frame.Right, Frame.Top + StrokeWidth), PlaceholderBorderColor);
+  FillRect(TLayoutRectF.Create(Frame.Left, InnerBottom, Frame.Right, Frame.Bottom), PlaceholderBorderColor);
+  FillRect(TLayoutRectF.Create(Frame.Left, Frame.Top, Frame.Left + StrokeWidth, Frame.Bottom), PlaceholderBorderColor);
+  FillRect(TLayoutRectF.Create(InnerRight, Frame.Top, Frame.Right, Frame.Bottom), PlaceholderBorderColor);
+end;
+
 procedure TMarkdownVclPainter.DrawImagePlaceholder(const Bounds: TLayoutRectF);
 begin
-  DrawRect(Bounds, PlaceholderBorderColor, PlaceholderStrokeWidth * FLayoutScale);
+  DrawPlaceholderFrame(Bounds, PlaceholderStrokeWidth * FLayoutScale);
 end;
 
 procedure TMarkdownVclPainter.DrawBrokenImagePlaceholder(const Bounds: TLayoutRectF);
 begin
   const StrokeWidth = PlaceholderStrokeWidth * FLayoutScale;
-  DrawRect(Bounds, PlaceholderBorderColor, StrokeWidth);
+  DrawPlaceholderFrame(Bounds, StrokeWidth);
   DrawLine(TLayoutPointF.Create(Bounds.Left, Bounds.Top), TLayoutPointF.Create(Bounds.Right, Bounds.Bottom),
     BrokenImageCrossColor, StrokeWidth);
   DrawLine(TLayoutPointF.Create(Bounds.Right, Bounds.Top), TLayoutPointF.Create(Bounds.Left, Bounds.Bottom),

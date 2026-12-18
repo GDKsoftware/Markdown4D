@@ -32,6 +32,7 @@ type
       Tolerance = 0.01;
       ShortSliceHeight = 10.3;
       SliceScale = 10;
+      HundredthsPerMillimeter = 100;
       // Pixels of a screen are not quite square in whole millimetres.
       AspectTolerance = 0.01;
       WideFormulaTermCount = 150;
@@ -58,6 +59,7 @@ type
     class function CreateWhiteBitmap: TBitmap;
     class function SliceRect: TRect;
     class function IsWhite(const Color: TColor): Boolean;
+    class function HasInkIn(const Bitmap: TBitmap; const Area: TRect): Boolean;
     class function IsDark(const Color: TColor): Boolean;
     class function HasDarkPixelIn(const Bitmap: TBitmap; const Area: TRect): Boolean;
     class function HasNonWhitePixelOutside(const Bitmap: TBitmap; const Area: TRect): Boolean;
@@ -138,7 +140,20 @@ type
     procedure CreateSliceMetafile_Sentence_RecordsAdvancesOfLayout;
 
     [Test]
-    procedure CreateSliceMetafile_MissingImage_KeepsFrameOneLayoutUnitWide;
+    procedure CreateSliceMetafile_BrokenImage_KeepsCrossOneLayoutUnitWide;
+
+    [Test]
+    procedure RenderSlice_MissingImage_KeepsFrameOneLayoutUnitWide;
+
+    [Test]
+    procedure CreateSliceMetafile_DpiUnawareThread_FrameMatchesScreenInHeader;
+
+    [Test]
+    [TestCase('ThreeQuarterSize', '600')]
+    [TestCase('LayoutSize', '800')]
+    [TestCase('ScreenAt125Percent', '1000')]
+    [TestCase('PrinterSize', '5000')]
+    procedure RenderSlice_MissingImage_DrawsAllFourEdgesOfFrame(const TargetWidth: Integer);
 
     [Test]
     [TestCase('MarginWiderThanUnprintableStrips', '2380,177,127,117,2253,3271')]
@@ -212,6 +227,23 @@ end;
 class function TMarkdownVclPrintDocumentTests.IsWhite(const Color: TColor): Boolean;
 begin
   Result := (ColorToRGB(Color) and $FFFFFF) = $FFFFFF;
+end;
+
+class function TMarkdownVclPrintDocumentTests.HasInkIn(const Bitmap: TBitmap; const Area: TRect): Boolean;
+begin
+  for var Y := Area.Top to Area.Bottom - 1 do
+  begin
+    for var X := Area.Left to Area.Right - 1 do
+    begin
+      if not IsWhite(Bitmap.Canvas.Pixels[X, Y]) then
+      begin
+        Result := True;
+        Exit;
+      end;
+    end;
+  end;
+
+  Result := False;
 end;
 
 class function TMarkdownVclPrintDocumentTests.IsDark(const Color: TColor): Boolean;
@@ -839,10 +871,38 @@ begin
   end;
 end;
 
-procedure TMarkdownVclPrintDocumentTests.CreateSliceMetafile_MissingImage_KeepsFrameOneLayoutUnitWide;
+procedure TMarkdownVclPrintDocumentTests.RenderSlice_MissingImage_KeepsFrameOneLayoutUnitWide;
+begin
+  const Document = CreateLaidOutDocument(MissingImage);
+  const Bitmap = CreateWhiteBitmap;
+  try
+    const Scale = TMarkdownPrintDocument.SliceUnitsPerLayoutUnit;
+    const TargetWidth = Round(ColumnWidth * Scale);
+    const Bounds = Document.DisplayList.Items[0].Bounds;
+    const Left = Round(Bounds.Left * Scale);
+    const MiddleY = Round((Bounds.Top + Bounds.Bottom) / 2 * Scale);
+
+    const Pages = Document.Pages(Document.ContentHeight);
+    Document.RenderSlice(Bitmap.Canvas, TRect.Create(0, 0, TargetWidth, TargetWidth), Pages[0]);
+
+    Assert.IsFalse(IsWhite(Bitmap.Canvas.Pixels[Left + Scale - 1, MiddleY]), 'The frame fills the layout unit');
+    Assert.IsTrue(IsWhite(Bitmap.Canvas.Pixels[Left + Scale + 1, MiddleY]), 'The frame is no wider');
+  finally
+    Bitmap.Free;
+    Document.Free;
+  end;
+end;
+
+procedure TMarkdownVclPrintDocumentTests.CreateSliceMetafile_BrokenImage_KeepsCrossOneLayoutUnitWide;
 begin
   const Document = CreateLaidOutDocument(MissingImage);
   try
+    Document.BrokenImageQuery :=
+      function(const Source: string): Boolean
+      begin
+        Result := True;
+      end;
+
     const Pages = Document.Pages(Document.ContentHeight);
     const Metafile = Document.CreateSliceMetafile(Pages[0]);
     try
@@ -851,6 +911,68 @@ begin
       Metafile.Free;
     end;
   finally
+    Document.Free;
+  end;
+end;
+
+// Windows gives a thread that is not DPI-aware the scaled resolution of the
+// screen, but writes the real one into the header. The two differ only when the
+// main screen is scaled, so at 100 percent this passes either way.
+procedure TMarkdownVclPrintDocumentTests.CreateSliceMetafile_DpiUnawareThread_FrameMatchesScreenInHeader;
+begin
+  const Document = CreateLaidOutDocument(SampleMarkdown);
+  try
+    const Pages = Document.Pages(Document.ContentHeight);
+
+    var Metafile: TMetafile;
+    const PreviousContext = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
+    try
+      Metafile := Document.CreateSliceMetafile(Pages[0]);
+    finally
+      SetThreadDpiAwarenessContext(PreviousContext);
+    end;
+
+    try
+      var Header: TEnhMetaHeader;
+      Assert.IsTrue(GetEnhMetaFileHeader(Metafile.Handle, SizeOf(Header), @Header) <> 0, 'The metafile has a header');
+
+      const FrameMillimeters = Header.rclFrame.Width / HundredthsPerMillimeter;
+      const FrameUnits = FrameMillimeters * Header.szlDevice.cx / Header.szlMillimeters.cx;
+      Assert.AreEqual(Double(ColumnWidth * TMarkdownPrintDocument.SliceUnitsPerLayoutUnit), Double(FrameUnits), 1.0);
+    finally
+      Metafile.Free;
+    end;
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure TMarkdownVclPrintDocumentTests.RenderSlice_MissingImage_DrawsAllFourEdgesOfFrame(const TargetWidth: Integer);
+begin
+  const Document = CreateLaidOutDocument(MissingImage);
+  const Bitmap = TBitmap.Create;
+  try
+    const Scale = TargetWidth / ColumnWidth;
+    const Bounds = Document.DisplayList.Items[0].Bounds;
+    const Frame = TRect.Create(Round(Bounds.Left * Scale), Round(Bounds.Top * Scale), Round(Bounds.Right * Scale),
+                               Round(Bounds.Bottom * Scale));
+    const MiddleX = (Frame.Left + Frame.Right) div 2;
+    const MiddleY = (Frame.Top + Frame.Bottom) div 2;
+    const Reach = Ceil(2 * Scale) + 1;
+
+    Bitmap.PixelFormat := pf32bit;
+    Bitmap.SetSize(Frame.Right + Reach, Frame.Bottom + Reach);
+
+    const Pages = Document.Pages(Document.ContentHeight);
+    Document.RenderSlice(Bitmap.Canvas, TRect.Create(0, 0, TargetWidth, TargetWidth), Pages[0]);
+
+    Assert.IsTrue(HasInkIn(Bitmap, TRect.Create(Frame.Left, MiddleY, Frame.Left + Reach, MiddleY + 1)), 'Left edge');
+    Assert.IsTrue(HasInkIn(Bitmap, TRect.Create(MiddleX, Frame.Top, MiddleX + 1, Frame.Top + Reach)), 'Top edge');
+    Assert.IsTrue(HasInkIn(Bitmap, TRect.Create(Frame.Right - Reach, MiddleY, Frame.Right, MiddleY + 1)), 'Right edge');
+    Assert.IsTrue(HasInkIn(Bitmap, TRect.Create(MiddleX, Frame.Bottom - Reach, MiddleX + 1, Frame.Bottom)),
+      'Bottom edge');
+  finally
+    Bitmap.Free;
     Document.Free;
   end;
 end;

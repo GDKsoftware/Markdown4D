@@ -85,6 +85,10 @@ uses
   Markdown4D.Highlighter.Pascal,
   Markdown4D.Vcl.Painter;
 
+type
+  // Reaches the protected LayoutScale.
+  TScalablePainter = class(TMarkdownVclPainter);
+
 procedure TMarkdownVclRenderTests.Render_RepresentativeMarkdown_ProducesNonBlankBitmap;
 const
   RepresentativeMarkdown =
@@ -391,7 +395,7 @@ begin
   const Bitmap = TBitmap.Create;
   try
     Bitmap.SetSize(1, 1);
-    const Painter = TMarkdownVclPainter.Create(Bitmap.Canvas);
+    const Painter = TScalablePainter.Create(Bitmap.Canvas);
     const PainterLifetime: IPainter = Painter;
 
     Assert.WillRaise(

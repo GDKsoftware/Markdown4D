@@ -45,6 +45,7 @@ type
     const
       DefaultMarginMillimeters = 15.0;
       MillimetersPerInch = 25.4;
+      HundredthsPerMillimeter = 100;
       // The model needs a viewport height; a page never shows more than this.
       LayoutViewportHeight = 100000.0;
       NotLaidOutMessage = 'The print document has not been laid out yet; call LayOut first';
@@ -67,6 +68,7 @@ type
     procedure RequireLayout;
     procedure RenderSpan(const Canvas: TCanvas; const Span: TMarkdownPageSpan);
     function SliceFrameSize(const Span: TMarkdownPageSpan): TSize;
+    class procedure SetFrameSize(const Metafile: TMetafile; const Size: TSize); static;
     procedure PrintPages(const Printer: TPrinter);
     function PrinterContentRect(const Printer: TPrinter): TRect;
     function GetDisplayList: IMarkdownDisplayList;
@@ -178,6 +180,21 @@ uses
   Markdown4D.Layout.OffsetPainter,
   Markdown4D.Layout.Renderer,
   Markdown4D.Viewer.Shared;
+
+type
+  // Records a slice: at a finer unit than the layout, and clipped with regions.
+  TMarkdownSlicePainter = class(TMarkdownVclPainter)
+  public
+    constructor Create(const Canvas: TCanvas; const UnitsPerLayoutUnit: Integer);
+  end;
+
+constructor TMarkdownSlicePainter.Create(const Canvas: TCanvas; const UnitsPerLayoutUnit: Integer);
+begin
+  inherited Create(Canvas, ReferencePixelsPerInch, TMarkdownTextRendering.Gdi);
+
+  LayoutScale := UnitsPerLayoutUnit;
+  ClipWithRegion := True;
+end;
 
 constructor TMarkdownPrintDocument.Create(const Theme: TMarkdownTheme);
 begin
@@ -341,7 +358,7 @@ begin
   Result := TMetafile.Create;
   try
     const Frame = SliceFrameSize(Span);
-    Result.SetSize(Frame.cx, Frame.cy);
+    SetFrameSize(Result, Frame);
 
     const MetafileCanvas = TMetafileCanvas.Create(Result, 0);
     try
@@ -355,14 +372,36 @@ begin
   end;
 end;
 
+// A metafile keeps its frame in hundredths of a millimetre, which a reader turns
+// back into units with the size of the screen in its header. In a process that
+// is not DPI-aware GetDeviceCaps, which TMetafileCanvas would use, reports the
+// scaled resolution of the screen but the header the real one, and the page
+// would fill only part of its frame. So the frame is set from a header.
+class procedure TMarkdownPrintDocument.SetFrameSize(const Metafile: TMetafile; const Size: TSize);
+begin
+  const Reference = TMetafile.Create;
+  try
+    Reference.SetSize(1, 1);
+    const ReferenceCanvas = TMetafileCanvas.Create(Reference, 0);
+    ReferenceCanvas.Free;
+
+    var Header: TEnhMetaHeader;
+    if GetEnhMetaFileHeader(Reference.Handle, SizeOf(Header), @Header) = 0 then
+      RaiseLastOSError;
+
+    Metafile.MMWidth := MulDiv(Size.cx, Header.szlMillimeters.cx * HundredthsPerMillimeter, Header.szlDevice.cx);
+    Metafile.MMHeight := MulDiv(Size.cy, Header.szlMillimeters.cy * HundredthsPerMillimeter, Header.szlDevice.cy);
+  finally
+    Reference.Free;
+  end;
+end;
+
 procedure TMarkdownPrintDocument.RenderSpan(const Canvas: TCanvas; const Span: TMarkdownPageSpan);
 begin
-  const Painter = TMarkdownVclPainter.Create(Canvas, ReferencePixelsPerInch, TMarkdownTextRendering.Gdi);
+  const Painter = TMarkdownSlicePainter.Create(Canvas, SliceUnitsPerLayoutUnit);
   const PainterLifetime: IPainter = Painter;
   Painter.ImageResolver := FImageResolver;
   Painter.BrokenImageQuery := FBrokenImageQuery;
-  Painter.LayoutScale := SliceUnitsPerLayoutUnit;
-  Painter.ClipWithRegion := True;
 
   // The slice is moved to the top of the metafile and scaled to its unit by
   // the painter, not by the window origin or a world transform, so the
