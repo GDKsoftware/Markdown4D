@@ -60,6 +60,9 @@ type
 
     [Test]
     procedure MeasureText_AfterPixelsPerInchChange_MeasuresAtTheNewScale;
+
+    [Test]
+    procedure LayoutScale_Zero_Raises;
   end;
 
 implementation
@@ -81,6 +84,10 @@ uses
   Markdown4D.Highlighter.Interfaces,
   Markdown4D.Highlighter.Pascal,
   Markdown4D.Vcl.Painter;
+
+type
+  // Reaches the protected LayoutScale.
+  TScalablePainter = class(TMarkdownVclPainter);
 
 procedure TMarkdownVclRenderTests.Render_RepresentativeMarkdown_ProducesNonBlankBitmap;
 const
@@ -378,6 +385,27 @@ begin
 
     Assert.IsTrue(ScaledWidth > NormalWidth * 1.8, 'A width measured at 96 dpi must not be reused at 192 dpi');
     Assert.IsTrue(ScaledLineHeight > NormalLineHeight * 1.8, 'A line height from 96 dpi must not be reused at 192 dpi');
+  finally
+    Bitmap.Free;
+  end;
+end;
+
+procedure TMarkdownVclRenderTests.LayoutScale_Zero_Raises;
+begin
+  const Bitmap = TBitmap.Create;
+  try
+    Bitmap.SetSize(1, 1);
+    const Painter = TScalablePainter.Create(Bitmap.Canvas);
+    const PainterLifetime: IPainter = Painter;
+
+    Assert.WillRaise(
+      procedure
+      begin
+        Painter.LayoutScale := 0;
+      end,
+      EMarkdownError,
+      'A canvas unit cannot be larger than a layout unit');
+    Assert.AreEqual(1, Painter.LayoutScale, 'The scale stays as it was');
   finally
     Bitmap.Free;
   end;

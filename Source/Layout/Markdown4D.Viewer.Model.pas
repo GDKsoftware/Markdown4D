@@ -103,6 +103,7 @@ type
       end;
     const
       DefaultFlushIntervalMilliseconds = 100;
+      NoExtensionDataMessage = 'The extension data must not be nil';
       BottomEpsilon = 0.5;
       LineTopEpsilon = 0.5;
       CopiedIndentWidth = 2;
@@ -286,6 +287,7 @@ type
     function GetScrollOffset: Single;
     procedure SetZoom(const Value: Integer);
     procedure SetScrollOffset(const Value: Single);
+    procedure SetExtensionData(const Value: IMarkdownExtensionData);
 
   public
     constructor Create(const Theme: TMarkdownTheme; const Measurer: ITextMeasurer);
@@ -412,6 +414,9 @@ type
     property PendingText: string read GetPendingText;
     property FullText: string read GetFullText;
     property DisplayList: IMarkdownDisplayList read GetDisplayList;
+    // The document DisplayList was laid out from: its top-level children are
+    // the blocks of the display list, one for one.
+    property Document: IMarkdownDocument read FDocument;
     property LayoutCount: Integer read GetLayoutCount;
     // How long the last layout took, so a host can pace work that lays out again.
     property LastLayoutMilliseconds: Int64 read FLastLayoutMilliseconds;
@@ -429,8 +434,9 @@ type
     // How a whole formula copies as text: as its TeX unless set otherwise.
     property FormulaCopyText: TMarkdownFormulaCopyText read FFormulaCopyText write FFormulaCopyText;
     // What extensions keep for this viewer; the block overrides read it from
-    // their context.
-    property ExtensionData: IMarkdownExtensionData read FExtensionData;
+    // their context. Setting it lays out again, so a print document can lay
+    // out with what its viewer keeps.
+    property ExtensionData: IMarkdownExtensionData read FExtensionData write SetExtensionData;
     property OnExtensionError: TMarkdownExtensionErrorEvent read FOnExtensionError write FOnExtensionError;
   end;
 
@@ -2962,6 +2968,15 @@ end;
 function TMarkdownViewerModel.GetScrollOffset: Single;
 begin
   Result := FScrollOffset;
+end;
+
+procedure TMarkdownViewerModel.SetExtensionData(const Value: IMarkdownExtensionData);
+begin
+  if Value = nil then
+    raise EMarkdownError.Create(NoExtensionDataMessage);
+
+  FExtensionData := Value;
+  RefreshLayout;
 end;
 
 procedure TMarkdownViewerModel.SetZoom(const Value: Integer);

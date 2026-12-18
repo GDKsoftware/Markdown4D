@@ -90,6 +90,7 @@
         <DCCReference Include="Markdown4D.Core.dcp"/>
         <DCCReference Include="..\Source\Vcl\Markdown4D.Vcl.DirectWriteText.pas"/>
         <DCCReference Include="..\Source\Vcl\Markdown4D.Vcl.Painter.pas"/>
+        <DCCReference Include="..\Source\Vcl\Markdown4D.Vcl.PrintDocument.pas"/>
         <DCCReference Include="..\Source\Vcl\Markdown4D.Vcl.ImageDecoder.pas"/>
         <DCCReference Include="..\Source\Vcl\Markdown4D.Vcl.ScrollBar.pas"/>
         <DCCReference Include="..\Source\Vcl\Markdown4D.Vcl.ScrollBarTheme.pas"/>
