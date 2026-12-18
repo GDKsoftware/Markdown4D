@@ -216,6 +216,17 @@ if not exist "%STUDIO_BIN%\..\include\windows\vcl\vcl.h" (
     echo [build] vcl.h not found: C++Builder is not installed, C++Builder examples skipped.
     goto update_dashboard
 )
+rem Started as Delphi only, the IDE writes EnvOptions.proj without the C++
+rem paths, and msbuild then finds no system headers. The registry still has
+rem them.
+for %%V in ("%BDS%") do set "STUDIO_VERSION=%%~nxV"
+findstr /c:"CBuilderIncludePath" "%APPDATA%\Embarcadero\BDS\%STUDIO_VERSION%\EnvOptions.proj" >nul 2>&1
+if not errorlevel 1 goto build_cpp_examples
+echo [build] EnvOptions.proj has no C++ paths; reading them from the registry.
+for /f "usebackq delims=" %%I in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%tools\Get-CppBuilderPath.ps1" -Name IncludePath`) do set "CBuilderIncludePath=%%I"
+for /f "usebackq delims=" %%I in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%tools\Get-CppBuilderPath.ps1" -Name LibraryPath`) do set "CBuilderLibraryPath=%%I"
+
+:build_cpp_examples
 for %%P in (
     "%ROOT%Examples\ViewerCppBuilderVCL\ViewerCppBuilderVCL.cbproj"
     "%ROOT%Examples\ViewerCppBuilderFMX\ViewerCppBuilderFMX.cbproj"
