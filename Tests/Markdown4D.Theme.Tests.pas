@@ -37,6 +37,10 @@ type
       GitHubBlockSpacing = 16.0;
       GitHubHeadingSpacingAbove = 24.0;
       GitHubThematicBreakSpacing = 24.0;
+      PrintedFontSize = 21.0;
+      // Just below and just above half brightness.
+      DimGreyBackground = $FF7E7E7E;
+      LightGreyBackground = $FF818181;
     class function LegacyThemeJson(const Preset: TMarkdownThemePreset): string;
     class function ThemeJsonWithArrayCount(const Key: string; const Count: Integer): string;
     class procedure TrimArray(const Root: TJSONObject; const Key: string; const Count: Integer);
@@ -73,6 +77,21 @@ type
 
     [Test]
     procedure Scaled_TwoTimes_LeavesOriginalUnchanged;
+
+    [Test]
+    procedure ForPrinting_DarkPreset_GivesLightPresetWithoutPadding;
+
+    [Test]
+    procedure ForPrinting_LightThemeWithOwnFont_KeepsFontAndDropsPadding;
+
+    [Test]
+    procedure ForPrinting_BackgroundBelowHalfBrightness_GivesLightPreset;
+
+    [Test]
+    procedure ForPrinting_BackgroundAboveHalfBrightness_KeepsBackground;
+
+    [Test]
+    procedure ForPrinting_LeavesOriginalUnchanged;
 
     [Test]
     procedure CodeSpanBackground_BothPresets_MatchCodeBackgroundTone;
@@ -330,6 +349,101 @@ begin
     const Before = Theme.SaveToJson;
 
     Theme.Scaled(2).Free;
+
+    Assert.AreEqual(Before, Theme.SaveToJson);
+  finally
+    Theme.Free;
+  end;
+end;
+
+procedure TMarkdownThemeTests.ForPrinting_DarkPreset_GivesLightPresetWithoutPadding;
+begin
+  const Light = TMarkdownTheme.CreateLight;
+  const Dark = TMarkdownTheme.CreateDark;
+  try
+    const Printed = Dark.ForPrinting;
+    try
+      Assert.AreEqual<TLayoutColor>(Light.BackgroundColor, Printed.BackgroundColor);
+      Assert.AreEqual<TLayoutColor>(Light.TextColor, Printed.TextColor);
+      Assert.AreEqual<TLayoutColor>(Light.CodeBackgroundColor, Printed.CodeBackgroundColor);
+      Assert.AreEqual(Double(0), Double(Printed.ContentPadding), SingleTolerance);
+    finally
+      Printed.Free;
+    end;
+  finally
+    Dark.Free;
+    Light.Free;
+  end;
+end;
+
+procedure TMarkdownThemeTests.ForPrinting_LightThemeWithOwnFont_KeepsFontAndDropsPadding;
+begin
+  const Theme = TMarkdownTheme.CreateLight;
+  try
+    var BaseFont := Theme.BaseFont;
+    BaseFont.Size := PrintedFontSize;
+    Theme.BaseFont := BaseFont;
+    Theme.LinkColor := OverrideLinkColor;
+
+    const Printed = Theme.ForPrinting;
+    try
+      Assert.IsTrue(Printed <> Theme, 'The caller gets a copy of its own');
+      Assert.AreEqual(Double(PrintedFontSize), Double(Printed.BaseFont.Size), SingleTolerance);
+      Assert.AreEqual<TLayoutColor>(OverrideLinkColor, Printed.LinkColor);
+      Assert.AreEqual(Double(0), Double(Printed.ContentPadding), SingleTolerance);
+    finally
+      Printed.Free;
+    end;
+  finally
+    Theme.Free;
+  end;
+end;
+
+// The same test of a dark background as the one that picks the defaults of a
+// theme saved by an earlier version.
+procedure TMarkdownThemeTests.ForPrinting_BackgroundBelowHalfBrightness_GivesLightPreset;
+begin
+  const Light = TMarkdownTheme.CreateLight;
+  const Theme = TMarkdownTheme.CreateLight;
+  try
+    Theme.BackgroundColor := DimGreyBackground;
+
+    const Printed = Theme.ForPrinting;
+    try
+      Assert.AreEqual<TLayoutColor>(Light.BackgroundColor, Printed.BackgroundColor);
+    finally
+      Printed.Free;
+    end;
+  finally
+    Theme.Free;
+    Light.Free;
+  end;
+end;
+
+procedure TMarkdownThemeTests.ForPrinting_BackgroundAboveHalfBrightness_KeepsBackground;
+begin
+  const Theme = TMarkdownTheme.CreateLight;
+  try
+    Theme.BackgroundColor := LightGreyBackground;
+
+    const Printed = Theme.ForPrinting;
+    try
+      Assert.AreEqual<TLayoutColor>(LightGreyBackground, Printed.BackgroundColor);
+    finally
+      Printed.Free;
+    end;
+  finally
+    Theme.Free;
+  end;
+end;
+
+procedure TMarkdownThemeTests.ForPrinting_LeavesOriginalUnchanged;
+begin
+  const Theme = TMarkdownTheme.CreateDark;
+  try
+    const Before = Theme.SaveToJson;
+
+    Theme.ForPrinting.Free;
 
     Assert.AreEqual(Before, Theme.SaveToJson);
   finally

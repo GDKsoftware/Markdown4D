@@ -281,6 +281,11 @@ type
     // A copy with every font and every length multiplied by Factor, for a
     // zoomed view; the colours stay. The caller owns the copy.
     function Scaled(const Factor: Single): TMarkdownTheme;
+    // A copy for paper, which is white: a theme with a dark background gives
+    // way to the light preset, any other keeps its fonts and colours. The
+    // content padding is dropped, because the margins of the page take its
+    // place. The caller owns the copy.
+    function ForPrinting: TMarkdownTheme;
     function SaveToJson: string;
     procedure LoadFromJson(const Json: string);
     property BaseFont: TMarkdownFontStyle read FBaseFont write FBaseFont;
@@ -456,6 +461,17 @@ begin
     Result.Free;
     raise;
   end;
+end;
+
+function TMarkdownTheme.ForPrinting: TMarkdownTheme;
+begin
+  const IsDark = (PresetMatching(FBackgroundColor) = TMarkdownThemePreset.Dark);
+  if IsDark then
+    Result := CreateLight
+  else
+    Result := Scaled(1.0);
+
+  Result.ContentPadding := 0;
 end;
 
 procedure TMarkdownTheme.ScaleBy(const Factor: Single);
