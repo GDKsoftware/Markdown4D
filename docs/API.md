@@ -1039,6 +1039,7 @@ does the work, for hosts that bring their own page frame:
 | `ToLayoutUnits(Value, UnitsPerInch)` | Convert a length of the page into layout units. Raises `EMarkdownError` for a `UnitsPerInch` of zero or less |
 | `RenderSlice(Canvas, Target, Span)` | Draw one page into `Target`, scaled to its width |
 | `CreateSliceMetafile(Span)` / `SliceTarget(Target, Span)` | The page as a metafile, `SliceUnitsPerLayoutUnit` units to a layout unit, and the rectangle it fills in `Target` at the scale at which the column fills its width, for hosts that draw pictures themselves. The caller frees the metafile |
+| `SliceTarget(Target, Span, UnitsPerInch)` | The same for a device whose horizontal and vertical resolution differ; `UnitsPerInch` is a `TPoint` with both. Raises `EMarkdownError` when either is zero or less |
 | `Print(Printer[, Title])` | Lay out and print the whole document on `Printer`, with `MarginMillimeters` on every side; `Title` names the job in the print queue |
 | `CalculateContentRect(PrintableSize, PaperSize, PrintableOrigin, Margin)` | Class function. The page less `Margin` on every side, relative to the printable area of the device, all in device units; a margin narrower than the strip the printer cannot reach grows to that strip |
 | `PixelsPerInch: Integer` | Layout units per inch, as a viewer at 100 percent |

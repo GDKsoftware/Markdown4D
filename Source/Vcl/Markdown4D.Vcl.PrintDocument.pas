@@ -66,6 +66,7 @@ type
     class function CreatePrintTheme(const Theme: TMarkdownTheme): TMarkdownTheme; static;
     procedure ResolveImages;
     procedure RequireLayout;
+    procedure DrawSlice(const Canvas: TCanvas; const Placed: TRect; const Span: TMarkdownPageSpan);
     procedure RenderSpan(const Canvas: TCanvas; const Span: TMarkdownPageSpan);
     function SliceFrameSize(const Span: TMarkdownPageSpan): TSize;
     class procedure SetFrameSize(const Metafile: TMetafile; const Size: TSize); static;
@@ -132,7 +133,13 @@ type
     /// slice at the scale at which the column fills the width of <c>Target</c>. It may
     /// reach past <c>Target</c> by less than a layout unit, where the metafile is blank.
     /// </summary>
-    function SliceTarget(const Target: TRect; const Span: TMarkdownPageSpan): TRect;
+    function SliceTarget(const Target: TRect; const Span: TMarkdownPageSpan): TRect; overload;
+    /// <summary>
+    /// The same for a device whose horizontal and vertical resolution differ:
+    /// <c>UnitsPerInch</c> holds both, and the height follows the vertical one. Raises
+    /// EMarkdownError when either is zero or less.
+    /// </summary>
+    function SliceTarget(const Target: TRect; const Span: TMarkdownPageSpan; const UnitsPerInch: TPoint): TRect; overload;
     /// <summary>
     /// The part of the document <c>Span</c> names as a metafile, <c>SliceUnitsPerLayoutUnit</c>
     /// units to a layout unit, to be stretched onto a page. The caller owns it.
@@ -320,25 +327,44 @@ end;
 
 procedure TMarkdownPrintDocument.RenderSlice(const Canvas: TCanvas; const Target: TRect; const Span: TMarkdownPageSpan);
 begin
-  const Metafile = CreateSliceMetafile(Span);
-  try
-    Canvas.StretchDraw(SliceTarget(Target, Span), Metafile);
-  finally
-    Metafile.Free;
-  end;
+  const Placed = SliceTarget(Target, Span);
+  DrawSlice(Canvas, Placed, Span);
 end;
 
 function TMarkdownPrintDocument.SliceTarget(const Target: TRect; const Span: TMarkdownPageSpan): TRect;
 begin
+  const EqualUnits = TPoint.Create(1, 1);
+  Result := SliceTarget(Target, Span, EqualUnits);
+end;
+
+function TMarkdownPrintDocument.SliceTarget(const Target: TRect; const Span: TMarkdownPageSpan; const UnitsPerInch: TPoint): TRect;
+begin
   RequireLayout;
 
+  const LowestResolution: Single = Min(UnitsPerInch.X, UnitsPerInch.Y);
+  const IsResolutionInvalid = (LowestResolution <= 0);
+  if IsResolutionInvalid then
+    raise EMarkdownError.CreateFmt(InvalidUnitsPerInchMessage, [LowestResolution]);
+
   // The metafile is a whole number of units on each side; both are stretched
-  // at the one scale at which the column fills the width, so a short slice is
-  // not squashed more in one direction than in the other.
+  // at the one scale at which the column fills the width, corrected for the
+  // shape of a device unit, so a short slice is not squashed more in one
+  // direction than in the other.
   const Frame = SliceFrameSize(Span);
-  const Scale = Target.Width / (FContentWidth * SliceUnitsPerLayoutUnit);
-  Result := TRect.Create(Target.Left, Target.Top, Target.Left + Round(Frame.cx * Scale),
-                         Target.Top + Round(Frame.cy * Scale));
+  const HorizontalScale = Target.Width / (FContentWidth * SliceUnitsPerLayoutUnit);
+  const VerticalScale = HorizontalScale * UnitsPerInch.Y / UnitsPerInch.X;
+  Result := TRect.Create(Target.Left, Target.Top, Target.Left + Round(Frame.cx * HorizontalScale),
+                         Target.Top + Round(Frame.cy * VerticalScale));
+end;
+
+procedure TMarkdownPrintDocument.DrawSlice(const Canvas: TCanvas; const Placed: TRect; const Span: TMarkdownPageSpan);
+begin
+  const Metafile = CreateSliceMetafile(Span);
+  try
+    Canvas.StretchDraw(Placed, Metafile);
+  finally
+    Metafile.Free;
+  end;
 end;
 
 function TMarkdownPrintDocument.SliceFrameSize(const Span: TMarkdownPageSpan): TSize;
@@ -443,7 +469,8 @@ begin
       Printer.NewPage;
     IsFirstPage := False;
 
-    RenderSlice(Printer.Canvas, Content, Span);
+    const Placed = SliceTarget(Content, Span, Resolution);
+    DrawSlice(Printer.Canvas, Placed, Span);
   end;
 end;
 

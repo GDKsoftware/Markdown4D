@@ -131,6 +131,17 @@ type
     procedure SliceTarget_ShortSlice_ScalesBothSidesAlike;
 
     [Test]
+    [TestCase('EqualResolutions', '600,600')]
+    [TestCase('FinerHorizontally', '1200,600')]
+    [TestCase('FinerVertically', '600,1200')]
+    procedure SliceTarget_PrinterResolution_KeepsSizeOnPaper(const HorizontalResolution, VerticalResolution: Integer);
+
+    [Test]
+    [TestCase('Horizontal', '0,600')]
+    [TestCase('Vertical', '600,0')]
+    procedure SliceTarget_ZeroResolution_Raises(const HorizontalResolution, VerticalResolution: Integer);
+
+    [Test]
     procedure CreateSliceMetafile_FormulaWiderThanColumn_FitsIntoColumn;
 
     [Test]
@@ -769,6 +780,43 @@ begin
     finally
       Metafile.Free;
     end;
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure TMarkdownVclPrintDocumentTests.SliceTarget_PrinterResolution_KeepsSizeOnPaper(const HorizontalResolution, VerticalResolution: Integer);
+begin
+  const Document = CreateLaidOutDocument(SampleMarkdown);
+  try
+    const Resolution = TPoint.Create(HorizontalResolution, VerticalResolution);
+    const ColumnInches = Document.ContentWidth / Document.PixelsPerInch;
+    const PageInches = Document.ContentHeight / Document.PixelsPerInch;
+    const Target = TRect.Create(0, 0, Round(ColumnInches * Resolution.X), Round(PageInches * Resolution.Y));
+
+    const Pages = Document.Pages(Document.ContentHeight);
+    const Placed = Document.SliceTarget(Target, Pages[0], Resolution);
+
+    Assert.AreEqual(Double(ColumnInches), Placed.Width / Resolution.X, Tolerance, 'Width in inches');
+    Assert.AreEqual(Double(PageInches), Placed.Height / Resolution.Y, Tolerance, 'Height in inches');
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure TMarkdownVclPrintDocumentTests.SliceTarget_ZeroResolution_Raises(const HorizontalResolution, VerticalResolution: Integer);
+begin
+  const Document = CreateLaidOutDocument(SampleMarkdown);
+  try
+    const Resolution = TPoint.Create(HorizontalResolution, VerticalResolution);
+    const Pages = Document.Pages(Document.ContentHeight);
+
+    Assert.WillRaise(
+      procedure
+      begin
+        Document.SliceTarget(SliceRect, Pages[0], Resolution);
+      end,
+      EMarkdownError);
   finally
     Document.Free;
   end;
