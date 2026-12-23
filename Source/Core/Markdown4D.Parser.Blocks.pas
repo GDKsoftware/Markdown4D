@@ -1569,15 +1569,18 @@ begin
 
   while (Index <= Length(Line)) and (Line[Index] >= ZeroChar) and (Line[Index] <= NineChar) do
   begin
-    Number := (Number * 10) + (Ord(Line[Index]) - Ord(ZeroChar));
-    Inc(DigitCount);
-    Inc(Index);
-
-    if DigitCount > MaxOrderedDigits then
+    // Decided before the digit is added: with one digit more than a marker
+    // may have, the number no longer fits.
+    const HasEveryDigitAllowed = (DigitCount = MaxOrderedDigits);
+    if HasEveryDigitAllowed then
     begin
       Result := False;
       Exit;
     end;
+
+    Number := (Number * 10) + (Ord(Line[Index]) - Ord(ZeroChar));
+    Inc(DigitCount);
+    Inc(Index);
   end;
 
   if DigitCount = 0 then

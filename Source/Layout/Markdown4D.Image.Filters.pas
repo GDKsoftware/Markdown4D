@@ -32,6 +32,10 @@ type
     class procedure BlurVertically(var Raster: TMarkdownPixelRaster; const Radius: Integer); static;
 
   public
+    const
+      // The largest standard deviation a blur is applied with. Larger ones
+      // are drawn as this one.
+      MaxBlurDeviation = 500;
     class function Blurred(const Source: TMarkdownPixelRaster;
       const DeviationX, DeviationY: Single): TMarkdownPixelRaster; static;
     class function Offset(const Source: TMarkdownPixelRaster;
@@ -62,7 +66,11 @@ begin
     Exit;
   end;
 
-  Result := Max(1, Round(Deviation * 3 * Sqrt(2 * Pi) / 4 / 2));
+  // A deviation past the bound blurs a shape into an even haze either way,
+  // and the sums below are only kept in an Integer for a window this size.
+  const Bounded = Min(Deviation, MaxBlurDeviation);
+
+  Result := Max(1, Round(Bounded * 3 * Sqrt(2 * Pi) / 4 / 2));
 end;
 
 // A running sum over the window, so the cost per pixel does not grow with the

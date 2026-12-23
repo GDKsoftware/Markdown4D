@@ -58,6 +58,8 @@ implementation
 
 uses
   System.SysUtils,
+  System.Math,
+  Markdown4D.Defines,
   System.Types,
   System.Character,
   System.StrUtils,
@@ -721,11 +723,17 @@ begin
     Result := '<' + Result + '>';
 end;
 
+// The parser nests no deeper than MaxNestingDepth, so a quote or list below
+// that level is written at the deepest one. That also bounds the prefix, which
+// every line of the result carries.
 function TSubsetConverter.LinePrefix: string;
 begin
-  Result := DupeString('> ', FQuoteDepth);
-  if FListMarkers.Count > 0 then
-    Result := Result + DupeString(ListIndent, FListMarkers.Count);
+  const QuoteLevels = Min(FQuoteDepth, MaxNestingDepth);
+  const ListLevels = Min(FListMarkers.Count, MaxNestingDepth);
+
+  Result := DupeString('> ', QuoteLevels);
+  if ListLevels > 0 then
+    Result := Result + DupeString(ListIndent, ListLevels);
 end;
 
 procedure TSubsetConverter.Write(const Value: string);

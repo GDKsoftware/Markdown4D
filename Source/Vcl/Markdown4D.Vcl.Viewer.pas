@@ -58,6 +58,7 @@ uses
   Markdown4D.AutoScroll,
   Markdown4D.Vcl.AutoScroll,
   Markdown4D.Viewer.ImageDownloader,
+  Markdown4D.Image.Header,
   Markdown4D.Viewer.ImageSettings,
   Markdown4D.Viewer.Lifetime,
   Markdown4D.Image.Svg,
@@ -180,9 +181,11 @@ type
     function TryResolveImageThroughEvent(const Source, Url: string): Boolean;
     function AllowsRemoteImage(const Url: string): Boolean;
     procedure LoadLocalImage(const Source, FilePath: string);
+    procedure ApplyImageData(const Source: string; const Data: TBytes);
     procedure HandleImageDataArrived(const Source: string; const Data: TBytes);
     procedure HandleImageDownloadFailed(const Source: string);
     function TryLoadSvg(const Source: string; const Data: TBytes): Boolean;
+    class procedure CopyRasterToPicture(const Raster: TMarkdownSvgRaster; const Picture: TPicture); static;
     procedure ApplyLoadedPicture(const Source: string; const Picture: TPicture);
     procedure ApplyFailedImage(const Source: string);
     procedure StoreLoadedImage(const Source: string; const Graphic: TGraphic);
@@ -1892,59 +1895,46 @@ end;
 
 procedure TMarkdownViewer.LoadLocalImage(const Source, FilePath: string);
 begin
-  if not TFile.Exists(FilePath) then
+  // Opening a file on another machine can wait on the network for minutes, so
+  // that read happens away from this thread and arrives like a download. A
+  // file on this machine is read here, which keeps its size known to the
+  // layout as soon as the text is set.
+  if TMarkdownViewerShared.IsNetworkPath(FilePath) then
+  begin
+    FRequestedImageSources.Add(Source, True);
+    FImageDownloader.ReadFile(Source, FilePath, FImages.MaxBytes);
+    Exit;
+  end;
+
+  var FileData: TBytes;
+  if not TMarkdownViewerShared.TryReadImageFile(FilePath, FImages.MaxBytes, FileData) then
   begin
     ApplyFailedImage(Source);
     Exit;
   end;
 
-  if TMarkdownSvgSupport.IsAvailable then
-  begin
-    var FileData: TBytes;
-    if not TMarkdownViewerShared.TryReadImageFile(FilePath, FileData) then
-    begin
-      ApplyFailedImage(Source);
-      Exit;
-    end;
-
-    if TMarkdownSvgSupport.LooksLikeSvg(FileData) then
-    begin
-      if not TryLoadSvg(Source, FileData) then
-        ApplyFailedImage(Source);
-      Exit;
-    end;
-  end;
-
-  const Picture = TPicture.Create;
-  try
-    try
-      Picture.LoadFromFile(FilePath);
-    except
-      // PNG, JPEG, GIF and BMP each fail decoding through their own exception
-      // hierarchy (EPngError does not descend from EInvalidGraphic, unlike
-      // EJPEG and GIFException), so no single specific type covers a corrupt
-      // file across the registered graphic classes.
-      on Exception do
-      begin
-        ApplyFailedImage(Source);
-        Exit;
-      end;
-    end;
-
-    ApplyLoadedPicture(Source, Picture);
-  finally
-    Picture.Free;
-  end;
+  ApplyImageData(Source, FileData);
 end;
 
 procedure TMarkdownViewer.HandleImageDataArrived(const Source: string; const Data: TBytes);
 begin
   FRequestedImageSources.Remove(Source);
 
+  ApplyImageData(Source, Data);
+end;
+
+procedure TMarkdownViewer.ApplyImageData(const Source: string; const Data: TBytes);
+begin
   if TMarkdownSvgSupport.IsAvailable and TMarkdownSvgSupport.LooksLikeSvg(Data) then
   begin
     if not TryLoadSvg(Source, Data) then
       ApplyFailedImage(Source);
+    Exit;
+  end;
+
+  if not TMarkdownImageHeader.FitsThePixelLimit(Data) then
+  begin
+    ApplyFailedImage(Source);
     Exit;
   end;
 
@@ -1955,9 +1945,10 @@ begin
       try
         Picture.LoadFromStream(Stream);
       except
-        // Same reasoning as LoadLocalImage: a downloaded image is an outside
-        // boundary, and its format's decoder does not share a specific
-        // exception with the others registered on TPicture.
+        // PNG, JPEG, GIF and BMP each fail decoding through their own exception
+        // hierarchy (EPngError does not descend from EInvalidGraphic, unlike
+        // EJPEG and GIFException), so no single specific type covers a corrupt
+        // image across the registered graphic classes.
         on Exception do
         begin
           ApplyFailedImage(Source);
@@ -1991,22 +1982,22 @@ begin
 
   const Picture = TPicture.Create;
   try
-    const Bitmap = TBitmap.Create;
     try
-      Bitmap.PixelFormat := pf32bit;
-      Bitmap.SetSize(Raster.Width, Raster.Height);
-      Bitmap.AlphaFormat := afPremultiplied;
-
-      const RowBytes = Raster.Width * 4;
-      for var Row := 0 to Raster.Height - 1 do
+      CopyRasterToPicture(Raster, Picture);
+    except
+      // A drawing within the pixel limit can still be more than the system
+      // has a bitmap for at that moment. That is one image that does not
+      // appear, not an error for whoever set the text.
+      on EOutOfResources do
       begin
-        const DestRow: PByte = Bitmap.ScanLine[Row];
-        System.Move(Raster.Pixels[Row * RowBytes], DestRow^, RowBytes);
+        Result := False;
+        Exit;
       end;
-
-      Picture.Bitmap.Assign(Bitmap);
-    finally
-      Bitmap.Free;
+      on EOutOfMemory do
+      begin
+        Result := False;
+        Exit;
+      end;
     end;
 
     ApplyLoadedPicture(Source, Picture);
@@ -2015,6 +2006,27 @@ begin
   end;
 
   Result := True;
+end;
+
+class procedure TMarkdownViewer.CopyRasterToPicture(const Raster: TMarkdownSvgRaster; const Picture: TPicture);
+begin
+  const Bitmap = TBitmap.Create;
+  try
+    Bitmap.PixelFormat := pf32bit;
+    Bitmap.SetSize(Raster.Width, Raster.Height);
+    Bitmap.AlphaFormat := afPremultiplied;
+
+    const RowBytes = Raster.Width * 4;
+    for var Row := 0 to Raster.Height - 1 do
+    begin
+      const DestRow: PByte = Bitmap.ScanLine[Row];
+      System.Move(Raster.Pixels[Row * RowBytes], DestRow^, RowBytes);
+    end;
+
+    Picture.Bitmap.Assign(Bitmap);
+  finally
+    Bitmap.Free;
+  end;
 end;
 
 procedure TMarkdownViewer.ApplyLoadedPicture(const Source: string; const Picture: TPicture);

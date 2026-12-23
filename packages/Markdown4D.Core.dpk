@@ -144,6 +144,7 @@ contains
   Markdown4D.Image.Glyphs in '..\Source\Layout\Markdown4D.Image.Glyphs.pas',
   Markdown4D.Image.Glyphs.Gdi in '..\Source\Layout\Markdown4D.Image.Glyphs.Gdi.pas',
   Markdown4D.Image.Decoder in '..\Source\Layout\Markdown4D.Image.Decoder.pas',
+  Markdown4D.Image.Header in '..\Source\Layout\Markdown4D.Image.Header.pas',
   Markdown4D.Image.Svg in '..\Source\Layout\Markdown4D.Image.Svg.pas',
   Markdown4D.Theme in '..\Source\Layout\Markdown4D.Theme.pas',
   Markdown4D.Viewer.ImageDownloader in '..\Source\Layout\Markdown4D.Viewer.ImageDownloader.pas',

@@ -12,7 +12,14 @@ type
   [TestFixture]
   TMarkdownHtmlSubsetTests = class
   private
+    const
+      AtTheNestingLimit = 100;
+      FarBeyondTheNestingLimit = 150;
+      ManyOpenLists = 25000;
+      ManyListItems = 20000;
+      MaxConvertedLength = 10 * 1000 * 1000;
     procedure AssertConverts(const Html, Expected: string);
+    class function LongestConvertedLine(const OpenTag: string; const Depth: Integer): Integer; static;
   public
     [Test]
     procedure Convert_PlainText_IsKept;
@@ -91,6 +98,19 @@ type
     procedure Convert_OrderedList_BecomesNumbers;
 
     [Test]
+    [TestCase('Block quotes', '<blockquote>')]
+    [TestCase('Lists', '<ul><li>')]
+    procedure Convert_NestingUpToTheLimit_IsKeptLevelForLevel(const OpenTag: string);
+
+    [Test]
+    [TestCase('Block quotes', '<blockquote>')]
+    [TestCase('Lists', '<ul><li>')]
+    procedure Convert_NestingBeyondTheLimit_StopsWideningThePrefix(const OpenTag: string);
+
+    [Test]
+    procedure Convert_ManyItemsInManyOpenLists_StaysInProportionToTheSource;
+
+    [Test]
     procedure Convert_BlockQuote_BecomesQuotePrefix;
 
     [Test]
@@ -163,11 +183,49 @@ type
 implementation
 
 uses
-  System.SysUtils;
+  System.SysUtils,
+  System.StrUtils,
+  System.Math;
 
 procedure TMarkdownHtmlSubsetTests.AssertConverts(const Html, Expected: string);
 begin
   Assert.AreEqual(Expected, TMarkdownHtmlSubset.ToMarkdown(Html));
+end;
+
+class function TMarkdownHtmlSubsetTests.LongestConvertedLine(const OpenTag: string; const Depth: Integer): Integer;
+begin
+  const Converted = TMarkdownHtmlSubset.ToMarkdown(DupeString(OpenTag, Depth) + 'a');
+
+  Result := 0;
+  for var Line in Converted.Split([sLineBreak]) do
+  begin
+    Result := Max(Result, Length(Line));
+  end;
+end;
+
+procedure TMarkdownHtmlSubsetTests.Convert_NestingUpToTheLimit_IsKeptLevelForLevel(const OpenTag: string);
+begin
+  const JustBelow = LongestConvertedLine(OpenTag, AtTheNestingLimit - 1);
+  const AtTheLimit = LongestConvertedLine(OpenTag, AtTheNestingLimit);
+
+  Assert.IsTrue(AtTheLimit > JustBelow, 'the level at the limit adds its own prefix');
+end;
+
+procedure TMarkdownHtmlSubsetTests.Convert_NestingBeyondTheLimit_StopsWideningThePrefix(const OpenTag: string);
+begin
+  const JustBeyond = LongestConvertedLine(OpenTag, AtTheNestingLimit + 1);
+  const FarBeyond = LongestConvertedLine(OpenTag, FarBeyondTheNestingLimit);
+
+  Assert.AreEqual(JustBeyond, FarBeyond);
+end;
+
+procedure TMarkdownHtmlSubsetTests.Convert_ManyItemsInManyOpenLists_StaysInProportionToTheSource;
+begin
+  const Html = DupeString('<ul>', ManyOpenLists) + DupeString('<li>a', ManyListItems);
+
+  const Converted = TMarkdownHtmlSubset.ToMarkdown(Html);
+
+  Assert.IsTrue(Length(Converted) < MaxConvertedLength, Format('%d characters', [Length(Converted)]));
 end;
 
 procedure TMarkdownHtmlSubsetTests.Convert_PlainText_IsKept;

@@ -19,6 +19,8 @@ type
       MinSchemeLength = 2;
       DriveColonIndex = 2;
       SchemeTerminator = ':';
+      NoByteBound = 0;
+    class function TryReadWithinBound(const FilePath: string; const MaxBytes: Integer; out Data: TBytes): Boolean;
     class function IsPathSeparator(const Value: Char): Boolean;
     class function HasColonPastTheDrive(const Path: string): Boolean;
     class function TryResolveLocalImagePath(const Source, BaseUrl, DocumentFolder: string;
@@ -49,7 +51,10 @@ type
     // Reads a local image. False for a file that cannot be opened or read, so
     // a locked or unreadable file is a missing image and not an error that
     // reaches whoever set the text.
-    class function TryReadImageFile(const FilePath: string; out Data: TBytes): Boolean;
+    class function TryReadImageFile(const FilePath: string; out Data: TBytes): Boolean; overload;
+    // The same, and False as well for a file larger than MaxBytes, decided on
+    // its size before anything is read. Zero removes the bound.
+    class function TryReadImageFile(const FilePath: string; const MaxBytes: Integer; out Data: TBytes): Boolean; overload;
     // Whether opening the path would reach for another machine or a device: a
     // UNC path in any spelling, or a path in the \\?\ or \\.\ namespace.
     class function IsNetworkPath(const Path: string): Boolean;
@@ -260,11 +265,15 @@ end;
 
 class function TMarkdownViewerShared.TryReadImageFile(const FilePath: string; out Data: TBytes): Boolean;
 begin
+  Result := TryReadImageFile(FilePath, NoByteBound, Data);
+end;
+
+class function TMarkdownViewerShared.TryReadImageFile(const FilePath: string; const MaxBytes: Integer; out Data: TBytes): Boolean;
+begin
   Data := nil;
 
   try
-    Data := TFile.ReadAllBytes(FilePath);
-    Result := True;
+    Result := TryReadWithinBound(FilePath, MaxBytes, Data);
   except
     on EInOutError do
       Result := False;
@@ -274,6 +283,33 @@ begin
       Result := False;
     on ENotSupportedException do
       Result := False;
+    on EOutOfMemory do
+      Result := False;
+  end;
+
+  if not Result then
+    Data := nil;
+end;
+
+class function TMarkdownViewerShared.TryReadWithinBound(const FilePath: string; const MaxBytes: Integer; out Data: TBytes): Boolean;
+begin
+  const Stream = TFileStream.Create(FilePath, fmOpenRead or fmShareDenyWrite);
+  try
+    const FileSize = Stream.Size;
+    const IsTooLarge = (MaxBytes > NoByteBound) and (FileSize > MaxBytes);
+    if IsTooLarge then
+    begin
+      Result := False;
+      Exit;
+    end;
+
+    SetLength(Data, FileSize);
+    if FileSize > 0 then
+      Stream.ReadBuffer(Data, FileSize);
+
+    Result := True;
+  finally
+    Stream.Free;
   end;
 end;
 

@@ -5,7 +5,8 @@ unit Markdown4D.Performance.Tests;
 interface
 
 uses
-  DUnitX.TestFramework;
+  DUnitX.TestFramework,
+  Markdown4D.Defines;
 
 type
   [TestFixture]
@@ -30,9 +31,14 @@ type
       AngleBracketScalingCount = 40000;
       AngleBracketBudgetMilliseconds = 500.0;
       AngleBracketScalingRatioBudget = 3.0;
+      RepeatedFragmentCount = 40000;
+      RepeatedShortFragmentCount = 200000;
+      RepeatedFragmentBudgetMilliseconds = 500.0;
     var
       FHundredKilobyteDocument: string;
       FFourHundredKilobyteDocument: string;
+
+    procedure AssertParsesWithinBudget(const Source: string; const Dialect: TMarkdownDialect);
 
   public
     [SetupFixture]
@@ -64,13 +70,35 @@ type
 
     [Test]
     procedure Parse_AngleBracketRun_ScalingRatioStaysUnderBudget;
+
+    [Test]
+    procedure Parse_UnclosedLinkDestinations_StaysUnderBudget;
+
+    [Test]
+    [TestCase('Processing instruction', 'a<?,40000')]
+    [TestCase('Comment', 'a<!--,30000')]
+    [TestCase('Declaration', 'a<!a,100000')]
+    [TestCase('CDATA section', 'a<![CDATA[,25000')]
+    procedure Parse_UnclosedHtmlMarkup_StaysUnderBudget(const Fragment: string; const Count: Integer);
+
+    [Test]
+    procedure Parse_OpenBracketsBeforeManyLinks_StaysUnderBudget;
+
+    [Test]
+    procedure Parse_AutolinkBeforeManyClosingParentheses_StaysUnderBudget;
+
+    [Test]
+    procedure Parse_UnderscoredDomainStarts_StaysUnderBudget;
+
+    [Test]
+    procedure Parse_MathOpenersWithoutCloser_StaysUnderBudget;
   end;
 
 implementation
 
 uses
   System.SysUtils,
-  Markdown4D.Defines,
+  System.StrUtils,
   Markdown4D.Benchmarks.Scenarios;
 
 procedure TPerformanceBudgetTests.SetupFixture;
@@ -169,6 +197,59 @@ begin
   const Ratio = TBenchmarkScenarios.ScalingRatio(SmallMedian, LargeMedian);
   const WithinBudget = (Ratio < AngleBracketScalingRatioBudget);
   Assert.IsTrue(WithinBudget, Format('Angle bracket scaling ratio of %.3f (%d brackets %.3f ms, %d brackets %.3f ms) exceeds the %.1f budget', [Ratio, AngleBracketCount, SmallMedian, AngleBracketScalingCount, LargeMedian, AngleBracketScalingRatioBudget]));
+end;
+
+// The tests below each repeat one fragment whose handling reads on to the end
+// of the paragraph when nothing bounds it. The budget is far above what one
+// pass over the text takes and far below what a pass per fragment takes.
+procedure TPerformanceBudgetTests.AssertParsesWithinBudget(const Source: string; const Dialect: TMarkdownDialect);
+begin
+  const ElapsedMilliseconds = TBenchmarkScenarios.MeasureFullParseMedian(Source, Dialect, SingleRun);
+
+  const WithinBudget = (ElapsedMilliseconds < RepeatedFragmentBudgetMilliseconds);
+  Assert.IsTrue(WithinBudget, Format('Parsing %d characters took %.3f ms which exceeds the %.1f ms budget', [Length(Source), ElapsedMilliseconds, RepeatedFragmentBudgetMilliseconds]));
+end;
+
+procedure TPerformanceBudgetTests.Parse_UnclosedLinkDestinations_StaysUnderBudget;
+begin
+  const Source = DupeString('[](', RepeatedFragmentCount);
+
+  AssertParsesWithinBudget(Source, TMarkdownDialect.CommonMark);
+end;
+
+procedure TPerformanceBudgetTests.Parse_UnclosedHtmlMarkup_StaysUnderBudget(const Fragment: string; const Count: Integer);
+begin
+  const Source = DupeString(Fragment, Count);
+
+  AssertParsesWithinBudget(Source, TMarkdownDialect.CommonMark);
+end;
+
+procedure TPerformanceBudgetTests.Parse_OpenBracketsBeforeManyLinks_StaysUnderBudget;
+begin
+  const Source = DupeString('[', RepeatedShortFragmentCount) + DupeString('[]()', RepeatedFragmentCount);
+
+  AssertParsesWithinBudget(Source, TMarkdownDialect.CommonMark);
+end;
+
+procedure TPerformanceBudgetTests.Parse_AutolinkBeforeManyClosingParentheses_StaysUnderBudget;
+begin
+  const Source = 'http://a.b' + DupeString(')', RepeatedShortFragmentCount);
+
+  AssertParsesWithinBudget(Source, TMarkdownDialect.Gfm);
+end;
+
+procedure TPerformanceBudgetTests.Parse_UnderscoredDomainStarts_StaysUnderBudget;
+begin
+  const Source = DupeString('_www.', RepeatedFragmentCount);
+
+  AssertParsesWithinBudget(Source, TMarkdownDialect.Gfm);
+end;
+
+procedure TPerformanceBudgetTests.Parse_MathOpenersWithoutCloser_StaysUnderBudget;
+begin
+  const Source = DupeString('$a ', RepeatedFragmentCount);
+
+  AssertParsesWithinBudget(Source, TMarkdownDialect.Gfm);
 end;
 
 end.

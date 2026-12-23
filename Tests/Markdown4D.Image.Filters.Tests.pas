@@ -28,6 +28,8 @@ type
 
     [Test]
     procedure Blurred_WithoutDeviation_LeavesThePixelsAlone;
+    [Test]
+    procedure Blurred_DeviationPastTheBound_IsDrawnAsTheBound;
 
     [Test]
     procedure Offset_MovesCoverageAndLeavesNothingBehind;
@@ -160,6 +162,18 @@ begin
 
   Assert.AreEqual(255, AlphaAt(Result, Centre, Centre), 'Inside the shape the colour stands');
   Assert.AreEqual(0, AlphaAt(Result, 2, 2), 'Outside it there is nothing left');
+end;
+
+procedure TMarkdownRasterFiltersTests.Blurred_DeviationPastTheBound_IsDrawnAsTheBound;
+begin
+  const PastTheBound = 1.0e9;
+  const Source = TMarkdownPolygonRasterizer.Fill(Square(7, 7, 14, 14), OpaqueRed, Size, Size);
+
+  const AtTheBound = TMarkdownRasterFilters.Blurred(Source, TMarkdownRasterFilters.MaxBlurDeviation,
+    TMarkdownRasterFilters.MaxBlurDeviation);
+  const Blurred = TMarkdownRasterFilters.Blurred(Source, PastTheBound, PastTheBound);
+
+  Assert.AreEqual(AtTheBound.Pixels, Blurred.Pixels);
 end;
 
 procedure TMarkdownRasterFiltersTests.LuminanceMask_IsBrightForWhiteAndDarkForBlack;

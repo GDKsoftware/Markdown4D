@@ -76,6 +76,38 @@ type
     procedure Table_ShortRow_IsPaddedToTheHeaderWidth;
 
     [Test]
+    [TestCase('Nine digits', '123456789. item,True')]
+    [TestCase('Ten digits', '1234567890. item,False')]
+    [TestCase('Twenty digits', '99999999999999999999. item,False')]
+    procedure OrderedList_DigitsOfTheMarker_DecideWhetherAListStarts(const Line: string; const ExpectedList: Boolean);
+
+    [Test]
+    [TestCase('At the limit', '32,True')]
+    [TestCase('Past the limit', '33,False')]
+    procedure LinkDestination_NestedParentheses_DecideTheLink(const Depth: Integer; const ExpectedLink: Boolean);
+
+    [Test]
+    procedure InlineHtml_MarkupOfEveryKind_IsKeptAsHtml;
+
+    [Test]
+    procedure InlineHtml_UnclosedMarkupOfOneKind_LeavesTheOtherKindsAlone;
+
+    [Test]
+    procedure Links_AfterOpenBrackets_AllBecomeLinks;
+
+    [Test]
+    procedure Link_AroundALink_StaysText;
+
+    [Test]
+    procedure ExtendedAutolink_UnbalancedClosingParentheses_StayOutsideTheLink;
+
+    [Test]
+    procedure ExtendedAutolink_AfterARefusedDomain_IsStillFound;
+
+    [Test]
+    procedure InlineMath_AfterAnOpenerWithoutCloser_IsStillFound;
+
+    [Test]
     procedure Table_PaddingBeyondTheCellLimit_EndsTheTable;
 
     [Test]
@@ -399,6 +431,82 @@ procedure TParserLimitsTests.Layout_VeryDeepNesting_LaysOutWithoutError;
 begin
   LayOut(Repeated('>', VeryDeep) + ' ' + NestedEmphasis(VeryDeep));
   LayOut(Repeated('- ', VeryDeep) + NestedImages(VeryDeep));
+end;
+
+procedure TParserLimitsTests.OrderedList_DigitsOfTheMarker_DecideWhetherAListStarts(const Line: string; const ExpectedList: Boolean);
+begin
+  const Document = TMarkdown.Parse(Line);
+
+  const IsList = (CountOfKind(Document, TMarkdownNodeKind.List) = 1);
+  Assert.AreEqual(ExpectedList, IsList);
+end;
+
+procedure TParserLimitsTests.LinkDestination_NestedParentheses_DecideTheLink(const Depth: Integer; const ExpectedLink: Boolean);
+begin
+  const Destination = Repeated('(', Depth) + 'u' + Repeated(')', Depth);
+
+  const Document = TMarkdown.Parse(Format('[a](%s)', [Destination]));
+
+  const IsLink = (CountOfKind(Document, TMarkdownNodeKind.Link) = 1);
+  Assert.AreEqual(ExpectedLink, IsLink);
+end;
+
+procedure TParserLimitsTests.InlineHtml_MarkupOfEveryKind_IsKeptAsHtml;
+begin
+  const Source = 'a <!--> b <!---> c <!-- d --> e <?f g?> h <!DOCTYPE i> j <![CDATA[k]]> l';
+
+  const Document = TMarkdown.Parse(Source);
+
+  Assert.AreEqual(6, CountOfKind(Document, TMarkdownNodeKind.InlineHtml));
+end;
+
+procedure TParserLimitsTests.InlineHtml_UnclosedMarkupOfOneKind_LeavesTheOtherKindsAlone;
+begin
+  const Source = 'a <?b c <?d e <!-- f g <!-- h --> i <![CDATA[ j <!k l> m <?n';
+
+  const Document = TMarkdown.Parse(Source);
+  const Html = TMarkdown.ToHtml(Source);
+
+  Assert.AreEqual(2, CountOfKind(Document, TMarkdownNodeKind.InlineHtml), 'the comment and the declaration');
+  Assert.Contains(Html, '&lt;?b c &lt;?d e');
+  Assert.Contains(Html, '&lt;![CDATA[ j');
+  Assert.Contains(Html, 'm &lt;?n');
+end;
+
+procedure TParserLimitsTests.Links_AfterOpenBrackets_AllBecomeLinks;
+begin
+  const Document = TMarkdown.Parse('[[[ [a](u) [b](v) ![c [d](w)](x) [e](y)');
+
+  Assert.AreEqual(4, CountOfKind(Document, TMarkdownNodeKind.Link));
+  Assert.AreEqual(1, CountOfKind(Document, TMarkdownNodeKind.Image));
+end;
+
+procedure TParserLimitsTests.Link_AroundALink_StaysText;
+begin
+  const Document = TMarkdown.Parse('[a [b](u) [c [d](v) e](w) f](x)');
+
+  Assert.AreEqual(2, CountOfKind(Document, TMarkdownNodeKind.Link));
+end;
+
+procedure TParserLimitsTests.ExtendedAutolink_UnbalancedClosingParentheses_StayOutsideTheLink;
+begin
+  const Html = TMarkdown.ToHtml('http://a.b/((c)))))', TMarkdownDialect.Gfm);
+
+  Assert.Contains(Html, '>http://a.b/((c))</a>)))');
+end;
+
+procedure TParserLimitsTests.ExtendedAutolink_AfterARefusedDomain_IsStillFound;
+begin
+  const Html = TMarkdown.ToHtml('_www.x_www.y', TMarkdownDialect.Gfm);
+
+  Assert.Contains(Html, '_www.x_<a href="http://www.y">www.y</a>');
+end;
+
+procedure TParserLimitsTests.InlineMath_AfterAnOpenerWithoutCloser_IsStillFound;
+begin
+  const Document = TMarkdown.Parse('$a $b `c` $d$ and $e $f$', TMarkdownDialect.Gfm);
+
+  Assert.AreEqual(2, CountOfKind(Document, TMarkdownNodeKind.Math));
 end;
 
 procedure TParserLimitsTests.Table_ShortRow_IsPaddedToTheHeaderWidth;
