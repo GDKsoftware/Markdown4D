@@ -298,9 +298,12 @@ begin
       Exit;
 
     Entry.IsList := True;
-    for var Item in Items do
+    SetLength(Entry.Values, Length(Items));
+    SetLength(Entry.ValueOffsets, Length(Items));
+    for var Index := 0 to High(Items) do
     begin
-      Entry := WithValue(Entry, Item.Value, Line.Offset + Item.Start - 1);
+      Entry.Values[Index] := Items[Index].Value;
+      Entry.ValueOffsets[Index] := Line.Offset + Items[Index].Start - 1;
     end;
     Exit;
   end;
@@ -332,36 +335,49 @@ begin
 
   Entry.IsList := True;
 
-  while ItemIndex >= 0 do
-  begin
-    const Line = FLines[ItemIndex];
-
-    var ItemStart: Integer;
-    TryMatchListItem(Line.Text, ItemStart);
-
-    const First = FirstNonBlank(Line.Text, ItemStart);
-    const IsNested = ((First <= Length(Line.Text)) and CharInSet(Line.Text[First], [FlowListOpen, ListItemMark]));
-    if IsNested then
+  // Collected in lists: adding to an array one value at a time copies it for
+  // every item.
+  const Values = TList<string>.Create;
+  const Offsets = TList<Integer>.Create;
+  try
+    while ItemIndex >= 0 do
     begin
-      Result := False;
-      Exit;
+      const Line = FLines[ItemIndex];
+
+      var ItemStart: Integer;
+      TryMatchListItem(Line.Text, ItemStart);
+
+      const First = FirstNonBlank(Line.Text, ItemStart);
+      const IsNested = ((First <= Length(Line.Text)) and CharInSet(Line.Text[First], [FlowListOpen, ListItemMark]));
+      if IsNested then
+      begin
+        Result := False;
+        Exit;
+      end;
+
+      var Scalar: TYamlScalar;
+      if IsBlankOrCommentFrom(Line.Text, First) then
+      begin
+        Scalar := Default(TYamlScalar);
+        Scalar.Start := First;
+      end
+      else if not TryReadScalar(Line.Text, First, Scalar) then
+      begin
+        Result := False;
+        Exit;
+      end;
+
+      Values.Add(Scalar.Value);
+      Offsets.Add(Line.Offset + Scalar.Start - 1);
+      FIndex := ItemIndex + 1;
+      ItemIndex := NextListItemIndex;
     end;
 
-    var Scalar: TYamlScalar;
-    if IsBlankOrCommentFrom(Line.Text, First) then
-    begin
-      Scalar := Default(TYamlScalar);
-      Scalar.Start := First;
-    end
-    else if not TryReadScalar(Line.Text, First, Scalar) then
-    begin
-      Result := False;
-      Exit;
-    end;
-
-    Entry := WithValue(Entry, Scalar.Value, Line.Offset + Scalar.Start - 1);
-    FIndex := ItemIndex + 1;
-    ItemIndex := NextListItemIndex;
+    Entry.Values := Values.ToArray;
+    Entry.ValueOffsets := Offsets.ToArray;
+  finally
+    Offsets.Free;
+    Values.Free;
   end;
 
   Result := True;
@@ -569,38 +585,44 @@ begin
     Exit;
   end;
 
-  while Index <= Length(Text) do
-  begin
-    var Item: TYamlScalar;
-    var Finish: Integer;
-    if not TryReadFlowItem(Text, Index, Item, Finish) then
-      Break;
-
-    Items := Items + [Item];
-
-    Index := FirstNonBlank(Text, Finish);
-    if Index > Length(Text) then
-      Break;
-
-    if Text[Index] = FlowListClose then
+  const Collected = TList<TYamlScalar>.Create;
+  try
+    while Index <= Length(Text) do
     begin
-      Result := IsBlankOrCommentFrom(Text, Index + 1);
-      Exit;
+      var Item: TYamlScalar;
+      var Finish: Integer;
+      if not TryReadFlowItem(Text, Index, Item, Finish) then
+        Break;
+
+      Collected.Add(Item);
+
+      Index := FirstNonBlank(Text, Finish);
+      if Index > Length(Text) then
+        Break;
+
+      if Text[Index] = FlowListClose then
+      begin
+        Result := IsBlankOrCommentFrom(Text, Index + 1);
+        Exit;
+      end;
+
+      if Text[Index] <> FlowListSeparator then
+        Break;
+
+      Index := FirstNonBlank(Text, Index + 1);
+      const EndsWithSeparator = ((Index <= Length(Text)) and (Text[Index] = FlowListClose));
+      if EndsWithSeparator then
+      begin
+        Result := IsBlankOrCommentFrom(Text, Index + 1);
+        Exit;
+      end;
     end;
 
-    if Text[Index] <> FlowListSeparator then
-      Break;
-
-    Index := FirstNonBlank(Text, Index + 1);
-    const EndsWithSeparator = ((Index <= Length(Text)) and (Text[Index] = FlowListClose));
-    if EndsWithSeparator then
-    begin
-      Result := IsBlankOrCommentFrom(Text, Index + 1);
-      Exit;
-    end;
+    Result := False;
+  finally
+    Items := Collected.ToArray;
+    Collected.Free;
   end;
-
-  Result := False;
 end;
 
 // Finish is the index after the item: after its closing quote, or where the

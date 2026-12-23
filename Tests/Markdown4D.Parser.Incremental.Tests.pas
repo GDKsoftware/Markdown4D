@@ -7,6 +7,7 @@ interface
 uses
   DUnitX.TestFramework,
   Markdown4D.Defines,
+  Markdown4D.Extensions.Interfaces,
   Markdown4D.Parser.Interfaces,
   Markdown4D.Parser.Spec.Corpus;
 
@@ -128,6 +129,35 @@ type
     procedure ReplaceRange_StartIndexOutOfBounds_RaisesMarkdownError;
   end;
 
+  [TestFixture]
+  TIncrementalFailureTests = class
+  private
+    const
+      ParagraphCount = 600;
+      EditPosition = 100;
+      // The parse that looks for the boundary is the first, the first group of segments the second.
+      SecondGroupParse = 3;
+    var
+      FFailure: IInterface;
+      FPipeline: IMarkdownPipeline;
+      FParser: IMarkdownIncrementalParser;
+    class function Paragraphs(const Word: string): string;
+    procedure FailOnParse(const Number: Integer);
+
+  public
+    [Setup]
+    procedure Setup;
+
+    [Test]
+    procedure Append_ParseFailsBetweenSegments_KeepsEveryPartOnce;
+
+    [Test]
+    procedure ReplaceRange_ParseFailsBetweenSegments_KeepsTheTextFromBeforeTheEdit;
+
+    [Test]
+    procedure ReplaceRange_AfterAFailedEdit_AppliesTheSameEdit;
+  end;
+
 implementation
 
 uses
@@ -135,8 +165,121 @@ uses
   System.Math,
   System.Generics.Collections,
   Markdown4D,
+  Markdown4D.Ast.Interfaces,
   Markdown4D.Pipeline,
   Markdown4D.Parser.Incremental;
+
+type
+  EParseFailure = class(Exception);
+
+  // Fails one chosen parse, counted from the moment it is armed.
+  TFailingParse = class(TInterfacedObject, IMarkdownExtension, IMarkdownDocumentProcessor)
+  private
+    var
+      FParsesUntilFailure: Integer;
+  public
+    procedure Setup(const Pipeline: IMarkdownPipelineBuilder);
+    procedure Process(const Document: IMarkdownDocument);
+    procedure FailOnParse(const Number: Integer);
+  end;
+
+procedure TFailingParse.Setup(const Pipeline: IMarkdownPipelineBuilder);
+begin
+  Pipeline.RegisterDocumentProcessor(Self, TMarkdownPriorities.ExtensionProcessor);
+end;
+
+procedure TFailingParse.Process(const Document: IMarkdownDocument);
+begin
+  if FParsesUntilFailure = 0 then
+    Exit;
+
+  Dec(FParsesUntilFailure);
+  if FParsesUntilFailure = 0 then
+    raise EParseFailure.Create('Failure inside a parse');
+end;
+
+procedure TFailingParse.FailOnParse(const Number: Integer);
+begin
+  FParsesUntilFailure := Number;
+end;
+
+procedure TIncrementalFailureTests.Setup;
+begin
+  const Failure = TFailingParse.Create;
+  FFailure := Failure;
+  FPipeline := TMarkdownPipeline.Create.UseCommonMark.Use(Failure).Build;
+  FParser := TMarkdownIncrementalParser.CreateParser(FPipeline);
+end;
+
+class function TIncrementalFailureTests.Paragraphs(const Word: string): string;
+begin
+  const Builder = TStringBuilder.Create;
+  try
+    for var Index := 1 to ParagraphCount do
+      Builder.Append(Word).Append(' ').Append(Index).Append(' of a document that is long enough for several segments.'#10#10);
+
+    Result := Builder.ToString;
+  finally
+    Builder.Free;
+  end;
+end;
+
+procedure TIncrementalFailureTests.FailOnParse(const Number: Integer);
+begin
+  (FFailure as TFailingParse).FailOnParse(Number);
+end;
+
+procedure TIncrementalFailureTests.Append_ParseFailsBetweenSegments_KeepsEveryPartOnce;
+begin
+  const Source = Paragraphs('first');
+  FailOnParse(SecondGroupParse);
+
+  Assert.WillRaise(
+    procedure
+    begin
+      FParser.Append(Source);
+    end,
+    EParseFailure);
+  FParser.Append('last');
+
+  Assert.AreEqual(FPipeline.ToHtml(Source + 'last'), FParser.ToHtml);
+end;
+
+procedure TIncrementalFailureTests.ReplaceRange_ParseFailsBetweenSegments_KeepsTheTextFromBeforeTheEdit;
+begin
+  const Source = Paragraphs('first');
+  const Inserted = Paragraphs('inserted');
+  FParser.Append(Source);
+  FailOnParse(SecondGroupParse);
+
+  Assert.WillRaise(
+    procedure
+    begin
+      FParser.ReplaceRange(EditPosition, 0, Inserted);
+    end,
+    EParseFailure);
+
+  Assert.AreEqual(FPipeline.ToHtml(Source), FParser.ToHtml);
+end;
+
+procedure TIncrementalFailureTests.ReplaceRange_AfterAFailedEdit_AppliesTheSameEdit;
+begin
+  const Source = Paragraphs('first');
+  const Inserted = Paragraphs('inserted');
+  const Expected = Copy(Source, 1, EditPosition - 1) + Inserted + Copy(Source, EditPosition, MaxInt);
+  FParser.Append(Source);
+  FailOnParse(SecondGroupParse);
+  Assert.WillRaise(
+    procedure
+    begin
+      FParser.ReplaceRange(EditPosition, 0, Inserted);
+    end,
+    EParseFailure);
+
+  FParser.ReplaceRange(EditPosition, 0, Inserted);
+
+  Assert.AreEqual(FPipeline.ToHtml(Expected), FParser.ToHtml);
+end;
 
 procedure TIncrementalEquivalenceTests.SetupFixture;
 begin

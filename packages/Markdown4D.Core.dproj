@@ -202,6 +202,7 @@
         <DCCReference Include="..\Source\Layout\Markdown4D.Image.Svg.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Theme.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Viewer.ImageDownloader.pas"/>
+        <DCCReference Include="..\Source\Layout\Markdown4D.Viewer.ImageFileRead.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Viewer.ImageSettings.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Viewer.Lifetime.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Viewer.ContextMenu.pas"/>

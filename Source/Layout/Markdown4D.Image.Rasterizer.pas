@@ -103,6 +103,8 @@ type
       // Past this ratio of miter length to stroke width a sharp corner grows a
       // spike, which is where a bevel join cuts it off square instead.
       MiterLimit = 4.0;
+      // Up to this many crossings on a scanline are sorted by insertion.
+      InsertionSortLimit = 32;
     type
       TEdgeCrossing = record
         X: Single;
@@ -114,9 +116,19 @@ type
         Total: Integer;
         function Accepts(const Crossing: TEdgeCrossing; const Rule: TMarkdownFillRule): Boolean;
       end;
+      // The rows and columns of a raster that a shape can reach.
+      TPixelBounds = record
+        FirstRow: Integer;
+        LastRow: Integer;
+        FirstColumn: Integer;
+        LastColumn: Integer;
+      end;
     class function CollectCrossings(const Contours: TArray<TArray<TLayoutPointF>>; const SampleY: Single;
       var Crossings: TArray<TEdgeCrossing>): Integer; static;
     class function CrossingCapacity(const Contours: TArray<TArray<TLayoutPointF>>): Integer; static;
+    class function PixelAt(const Position: Single; const PixelCount: Integer): Integer; static;
+    class function TryPixelBounds(const Contours: TArray<TArray<TLayoutPointF>>; const Width, Height: Integer;
+      out Bounds: TPixelBounds): Boolean; static;
     class procedure SortCrossings(var Crossings: TArray<TEdgeCrossing>; const Count: Integer); static;
     class procedure AddSpan(var Coverage: TArray<Single>; const Left, Right, Weight: Single); static;
     class function JoinContours(const Previous, Corner, Next: TLayoutPointF;
@@ -169,6 +181,7 @@ implementation
 
 uses
   System.Math,
+  System.Generics.Defaults,
   System.Generics.Collections;
 
 class function TMarkdownPaint.SolidColor(const Color: TLayoutColor): TMarkdownPaint;
@@ -363,7 +376,12 @@ begin
       if Span = 0 then
         Continue;
 
-      Crossings[Result].X := Current.X + (SampleY - Current.Y) / Span * (Next.X - Current.X);
+      // An edge through a point that is not a number crosses at no pixel.
+      const CrossingX = Current.X + (SampleY - Current.Y) / Span * (Next.X - Current.X);
+      if IsNan(CrossingX) then
+        Continue;
+
+      Crossings[Result].X := CrossingX;
       if Rises then
         Crossings[Result].Direction := 1
       else
@@ -384,11 +402,93 @@ begin
   end;
 end;
 
-// Insertion sort: a scanline crosses a handful of edges even for a shape built
-// from hundreds of segments, and the crossings arrive nearly ordered.
+class function TMarkdownPolygonRasterizer.PixelAt(const Position: Single; const PixelCount: Integer): Integer;
+begin
+  Result := Trunc(EnsureRange(Position, 0, PixelCount - 1));
+end;
+
+// Rows and columns outside these get no coverage from the shape, so filling
+// it costs what the shape covers and not what the whole raster holds. The
+// columns reach one pixel further than the points, which is where a crossing
+// can land after rounding.
+class function TMarkdownPolygonRasterizer.TryPixelBounds(const Contours: TArray<TArray<TLayoutPointF>>;
+  const Width, Height: Integer; out Bounds: TPixelBounds): Boolean;
+begin
+  Bounds := Default(TPixelBounds);
+
+  var Left := 0.0;
+  var Right := 0.0;
+  var Top := 0.0;
+  var Bottom := 0.0;
+  var HasPoints := False;
+
+  for var Contour in Contours do
+  begin
+    for var Point in Contour do
+    begin
+      if not HasPoints then
+      begin
+        Left := Point.X;
+        Right := Point.X;
+        Top := Point.Y;
+        Bottom := Point.Y;
+        HasPoints := True;
+        Continue;
+      end;
+
+      Left := Min(Left, Point.X);
+      Right := Max(Right, Point.X);
+      Top := Min(Top, Point.Y);
+      Bottom := Max(Bottom, Point.Y);
+    end;
+  end;
+
+  if not HasPoints then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  // A point that is not a number has no place, so nothing is left out for it.
+  const HasPlace = not (IsNan(Left) or IsNan(Right) or IsNan(Top) or IsNan(Bottom));
+  if not HasPlace then
+  begin
+    Bounds.LastRow := Height - 1;
+    Bounds.LastColumn := Width - 1;
+    Result := True;
+    Exit;
+  end;
+
+  Bounds.FirstRow := PixelAt(Top, Height);
+  Bounds.LastRow := PixelAt(Bottom, Height);
+  Bounds.FirstColumn := PixelAt(Left - 1, Width);
+  Bounds.LastColumn := PixelAt(Right + 1, Width);
+
+  Result := True;
+end;
+
+// Insertion sort for a few crossings: a scanline crosses a handful of edges
+// even for a shape built from hundreds of segments, and they arrive nearly
+// ordered. A scanline through many edges is sorted in a way that does not
+// slow down with the square of their number.
 class procedure TMarkdownPolygonRasterizer.SortCrossings(var Crossings: TArray<TEdgeCrossing>;
   const Count: Integer);
 begin
+  if Count > InsertionSortLimit then
+  begin
+    TArray.Sort<TEdgeCrossing>(Crossings, TComparer<TEdgeCrossing>.Construct(
+      function(const Left, Right: TEdgeCrossing): Integer
+      begin
+        if Left.X < Right.X then
+          Result := -1
+        else if Left.X > Right.X then
+          Result := 1
+        else
+          Result := 0;
+      end), 0, Count);
+    Exit;
+  end;
+
   for var Index := 1 to Count - 1 do
   begin
     const Current = Crossings[Index];
@@ -500,6 +600,10 @@ begin
   if IsSolid and (Paint.Color shr 24 = 0) then
     Exit;
 
+  var Bounds: TPixelBounds;
+  if not TryPixelBounds(Contours, Raster.Width, Raster.Height, Bounds) then
+    Exit;
+
   const HasMask = (Length(Mask) = Raster.Width * Raster.Height);
   const SampleWeight = FullCoverage / SubScanlines;
 
@@ -509,7 +613,7 @@ begin
   var Coverage: TArray<Single>;
   SetLength(Coverage, Raster.Width);
 
-  for var Row := 0 to Raster.Height - 1 do
+  for var Row := Bounds.FirstRow to Bounds.LastRow do
   begin
     FillChar(Coverage[0], Length(Coverage) * SizeOf(Single), 0);
 
@@ -530,8 +634,8 @@ begin
       end;
     end;
 
-    var Offset := Row * Raster.Width * BytesPerPixel;
-    for var Column := 0 to Raster.Width - 1 do
+    var Offset := (Row * Raster.Width + Bounds.FirstColumn) * BytesPerPixel;
+    for var Column := Bounds.FirstColumn to Bounds.LastColumn do
     begin
       var Covered := Min(FullCoverage, Max(0.0, Coverage[Column]));
 

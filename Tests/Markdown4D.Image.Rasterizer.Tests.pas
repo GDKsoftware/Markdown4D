@@ -33,6 +33,18 @@ type
     procedure Fill_RectangleOnPixelBoundaries_CoversExactlyThosePixels;
 
     [Test]
+    [TestCase('Past every edge', '-5,-5,13,13,255')]
+    [TestCase('Beyond the bottom right corner', '20,20,30,30,0')]
+    [TestCase('Before the top left corner', '-30,-30,-20,-20,0')]
+    procedure Fill_RectangleLargerThanOrOutsideTheRaster_CoversWhatItReaches(const Left, Top, Right, Bottom, ExpectedAlpha: Integer);
+
+    [Test]
+    procedure Fill_ShapeInOneCorner_LeavesTheOtherPixelsAsTheyWere;
+
+    [Test]
+    procedure Fill_ManyStripesInMixedOrder_CoversEveryStripeAndNoGap;
+
+    [Test]
     procedure Fill_RectangleEndingMidPixel_CoversThatPixelPartially;
 
     [Test]
@@ -52,6 +64,11 @@ type
 
     [Test]
     procedure Fill_FewerThanThreePoints_LeavesTheRasterEmpty;
+
+    [Test]
+    [TestCase('Not a number', 'NaN')]
+    [TestCase('Without end', 'INF')]
+    procedure Fill_PointThatIsNoPlace_IsLeftOut(const Coordinate: string);
 
     [Test]
     [TestCase('Empty', '0,0,True')]
@@ -116,6 +133,68 @@ begin
 
       Assert.AreEqual(Expected, Alpha(Raster, X, Y), Format('Pixel (%d,%d)', [X, Y]));
     end;
+  end;
+end;
+
+procedure TMarkdownPolygonRasterizerTests.Fill_RectangleLargerThanOrOutsideTheRaster_CoversWhatItReaches(const Left, Top, Right, Bottom, ExpectedAlpha: Integer);
+begin
+  const Raster = TMarkdownPolygonRasterizer.Fill(Rectangle(Left, Top, Right, Bottom), OpaqueRed, RasterWidth, RasterHeight);
+
+  for var Y := 0 to RasterHeight - 1 do
+  begin
+    for var X := 0 to RasterWidth - 1 do
+    begin
+      Assert.AreEqual(ExpectedAlpha, Alpha(Raster, X, Y), Format('Pixel (%d,%d)', [X, Y]));
+    end;
+  end;
+end;
+
+procedure TMarkdownPolygonRasterizerTests.Fill_ShapeInOneCorner_LeavesTheOtherPixelsAsTheyWere;
+begin
+  var Raster := TMarkdownPolygonRasterizer.Fill(Rectangle(0, 0, RasterWidth, RasterHeight), OpaqueWhite, RasterWidth, RasterHeight);
+
+  TMarkdownPolygonRasterizer.FillInto(Raster, Rectangle(5, 5, 7, 7), OpaqueRed);
+
+  for var Y := 0 to RasterHeight - 1 do
+  begin
+    for var X := 0 to RasterWidth - 1 do
+    begin
+      const Inside = (X >= 5) and (X < 7) and (Y >= 5) and (Y < 7);
+      var ExpectedGreen := 255;
+      if Inside then
+        ExpectedGreen := 0;
+
+      Assert.AreEqual(ExpectedGreen, Integer(Raster.Pixels[PixelOffset(Raster, X, Y) + 1]), Format('Pixel (%d,%d)', [X, Y]));
+    end;
+  end;
+end;
+
+// More crossings on one scanline than are sorted by insertion, and not in
+// order from left to right.
+procedure TMarkdownPolygonRasterizerTests.Fill_ManyStripesInMixedOrder_CoversEveryStripeAndNoGap;
+const
+  StripeCount = 40;
+  StripeStep = 7;
+  StripedWidth = 2 * StripeCount;
+begin
+  var Stripes: TArray<TArray<TLayoutPointF>>;
+  SetLength(Stripes, StripeCount);
+  for var Index := 0 to StripeCount - 1 do
+  begin
+    const Left = 2 * ((Index * StripeStep) mod StripeCount);
+    Stripes[Index] := Rectangle(Left, 0, Left + 1, RasterHeight);
+  end;
+  var Raster := TMarkdownPixelRaster.Create(StripedWidth, RasterHeight);
+
+  TMarkdownPolygonRasterizer.FillContoursInto(Raster, Stripes, OpaqueRed, TMarkdownFillRule.NonZero);
+
+  for var X := 0 to StripedWidth - 1 do
+  begin
+    var Expected := 0;
+    if not Odd(X) then
+      Expected := 255;
+
+    Assert.AreEqual(Expected, Alpha(Raster, X, RasterHeight div 2), Format('Column %d', [X]));
   end;
 end;
 
@@ -207,6 +286,18 @@ begin
 
   Assert.IsFalse(Raster.IsEmpty, 'The buffer is still allocated');
   Assert.AreEqual(0, Alpha(Raster, 4, 4), 'Two points enclose no area');
+end;
+
+procedure TMarkdownPolygonRasterizerTests.Fill_PointThatIsNoPlace_IsLeftOut(const Coordinate: string);
+begin
+  const NoPlace: Single = StrToFloat(Coordinate, TFormatSettings.Invariant);
+  const Points: TArray<TLayoutPointF> = [TLayoutPointF.Create(1, 1), TLayoutPointF.Create(NoPlace, 1), TLayoutPointF.Create(1, RasterHeight - 1)];
+
+  Assert.WillNotRaise(
+    procedure
+    begin
+      TMarkdownPolygonRasterizer.Fill(Points, TLayoutColor($FF000000), RasterWidth, RasterHeight);
+    end);
 end;
 
 procedure TMarkdownPolygonRasterizerTests.Fits_Size_IsBoundedByThePixelLimit(const Width, Height: Integer; const ExpectedFits: Boolean);

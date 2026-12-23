@@ -155,12 +155,18 @@ type
 
     [Test]
     procedure Parse_TooManyClasses_FallsBack;
+
+    [Test]
+    [TestCase('Relations at the maximum', '2000,True')]
+    [TestCase('One relation too many', '2001,False')]
+    procedure Parse_RelationsAroundTheMaximum_DecideWhetherItIsADiagram(const RelationCount: Integer; const ExpectedDiagram: Boolean);
   end;
 
 implementation
 
 uses
   System.SysUtils,
+  System.StrUtils,
   System.Types,
   Markdown4D.Ast.Interfaces,
   Markdown4D.Pipeline,
@@ -566,6 +572,15 @@ procedure TMermaidClassDiagramTests.Parse_HeaderWithTrailingText_FallsBack;
 begin
   var Diagram: IMermaidClassDiagram;
   Assert.IsFalse(TryParseDiagram(Format('classDiagram TB%s  A --> B', [LineFeed]), Diagram));
+end;
+
+procedure TMermaidClassDiagramTests.Parse_RelationsAroundTheMaximum_DecideWhetherItIsADiagram(const RelationCount: Integer;
+  const ExpectedDiagram: Boolean);
+begin
+  const Source = Header + DupeString(LineFeed + '  A --> B', RelationCount);
+
+  var Diagram: IMermaidClassDiagram;
+  Assert.AreEqual(ExpectedDiagram, TryParseDiagram(Source, Diagram));
 end;
 
 procedure TMermaidClassDiagramTests.Parse_TooManyClasses_FallsBack;

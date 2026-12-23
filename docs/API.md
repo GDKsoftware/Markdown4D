@@ -872,6 +872,7 @@ same.
 | `ScrollToAnchor(const Anchor: string): Boolean` | Scroll what a link such as `#getting-started` points at to the top of the view. That is a heading first: heading anchors follow GitHub, lower case, punctuation dropped, accented letters kept, every space a dash, and a repeated heading gets `-1`, `-2`. Otherwise it is the first element in an HTML block or inline HTML whose `id` is the anchor, or an `a` whose `name` is, matched exactly as a browser does, so `<div id="top"></div>` or `<a name="install"></a>` marks a place. A percent-encoded anchor is decoded first, and closed `details` sections around the target open. `False` when the document has no such target |
 | `SourceLineToScrollOffset(const SourceLine: Integer): Single` / `ScrollOffsetToSourceLine(const Offset: Single): Integer` | Where a line of `Text` shows, as the `ScrollOffset` that brings it to the top, and which line shows at an offset, so a host with its own editor can keep it in step with the viewer. Lines count from 0. Every rendered line knows the source line it came from, inside long lists, tables and code blocks too; between them the answer is interpolated |
 | `LayoutCount: Integer` | Advances on every relayout (first width, resize, arriving images), so a host can notice layout-derived state going stale |
+| `PendingImageCount: Integer` | How many images of the document are still being downloaded or read. `0` means every image is in place or shown as missing (see `OnImagesLoaded`) |
 | `DisplayList: IMarkdownDisplayList` | The rendered primitives, for advanced hosts |
 | `KeyConvention: TMarkdownKeyConvention` | FMX only. Which shortcuts the context menu shows: `MacOS` (Cmd) on macOS and iOS, `Windows` (Ctrl) elsewhere, set at creation. The keys work under both (see [Keyboard](#keyboard)) |
 | `Print([const Title])` | VCL only. Print the document on the default printer, see [Printing](#printing) |
@@ -886,6 +887,7 @@ same.
 | `OnLinkHover` | `(const Sender: TObject; const Url: string)` | The hovered link changes (`''` on leave) |
 | `OnResolveImage` | `(const Sender: TObject; const Url: string; const Picture/Bitmap; var Handled: Boolean)` | An image needs resolving; set `Handled` to supply it yourself |
 | `OnRemoteImageRequest` | `(const Sender: TObject; const Url: string; var Allow: Boolean)` | About to fetch a remote image. `Allow` arrives holding `Images.AllowRemote`; clear it to refuse this address |
+| `OnImagesLoaded` | `TNotifyEvent` | The last image that was still being downloaded or read has arrived or failed, and the document is laid out with it. Not raised for a document that had nothing to wait for (see [Image settings](#image-settings)) |
 | `OnScroll` | `TNotifyEvent` | The scroll position changes |
 | `OnAutoScrollChange` | `TNotifyEvent` | Autoscroll starts or stops |
 | `OnZoomChange` | `TNotifyEvent` | `Zoom` changes and the document has been laid out at it |
@@ -988,6 +990,7 @@ Unit `Markdown4D.Viewer.ImageSettings`, republished by both viewer units.
 | `MaxBytes` | 8 MB | Upper bound on one image, downloaded or read from a file; `0` removes the bound |
 | `RestrictToDocumentFolder` | `False` | Keeps every image path inside the document's own folder, or inside `BaseUrl` when the text did not come from a file |
 | `AllowNetworkPaths` | `False` | Whether a path may name another machine or a device, such as `\\server\share\logo.png` |
+| `LoadFilesInBackground` | `False` | Reads every image file in the background, so a slow disk or a mapped network drive does not hold up the application. The size of an image is then known when it arrives, not when the text is set |
 
 Opening a document fetches every remote image it names, which tells those hosts
 that the document was read. An application showing documents it did not write
@@ -1009,8 +1012,30 @@ that names one (`\\server\share\...`, `//server/share/...`, or one of the
 The folder of a document loaded from a share, and a `BaseUrl` on a share, stay
 readable either way: the application named those itself. A file on another
 machine is read in the background and arrives like a downloaded image, so a
-share that answers slowly does not hold up the application. A file on this
-machine is read while the document is laid out, so its size is known at once.
+share that answers slowly does not hold up the application. A read that is no
+longer wanted, because the text changed or the viewer is freed, is broken off;
+it does not keep the application alive after its windows have closed. A file
+on this machine is read while the document is laid out, so its size is known
+at once. Set `LoadFilesInBackground` to read those in the background as well:
+a drive letter can be a mapped share, and the viewer cannot tell.
+
+Images that arrive together are placed in one relayout. To print, export or
+measure a document only when its images are in, look at `PendingImageCount`
+after setting the text and wait for `OnImagesLoaded` when it is not `0`:
+
+```pascal
+procedure TMainForm.ShowAndPrint(const Markdown: string);
+begin
+  Viewer.Text := Markdown;
+  if Viewer.PendingImageCount = 0 then
+    Viewer.Print;
+end;
+
+procedure TMainForm.ViewerImagesLoaded(Sender: TObject);
+begin
+  Viewer.Print;
+end;
+```
 
 An image larger than `MaxBytes` is shown as its alternative text, and so is a
 PNG, JPEG, GIF or BMP whose header announces more pixels than

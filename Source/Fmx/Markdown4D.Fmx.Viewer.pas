@@ -149,6 +149,8 @@ type
       FOnResolveImage: TMarkdownResolveImageEvent;
       FOnRemoteImageRequest: TMarkdownRemoteImageEvent;
       FOnScroll: TNotifyEvent;
+      FOnImagesLoaded: TNotifyEvent;
+      FIsCollectingArrivedImages: Boolean;
       FOnAutoScrollChange: TNotifyEvent;
       FOnZoomChange: TNotifyEvent;
       FZoomTimer: TTimer;
@@ -240,6 +242,10 @@ type
     function GetScrollOffset: Single;
     function GetDisplayList: IMarkdownDisplayList;
     function GetLayoutCount: Integer;
+    function GetPendingImageCount: Integer;
+    procedure CollectArrivedImages;
+    procedure PlaceArrivedImages;
+    procedure DoImagesLoaded;
     function GetText: string;
     procedure SetText(const Value: string);
     procedure SetImages(const Value: TMarkdownViewerImageSettings);
@@ -337,6 +343,10 @@ type
     // arriving images, upgrading diagrams), so an attached editor can tell that
     // its scroll mapping went stale.
     property LayoutCount: Integer read GetLayoutCount;
+    // How many images of the document are still on their way: downloads, and
+    // files that are read in the background. Zero right after the text is set
+    // means every image is in and nothing will change the layout later.
+    property PendingImageCount: Integer read GetPendingImageCount;
     property SelectedText: string read GetSelectedText;
     property IsAutoScrolling: Boolean read GetIsAutoScrolling;
     // The shortcuts the context menu shows, set to the platform's own at
@@ -377,6 +387,10 @@ type
     property OnRemoteImageRequest: TMarkdownRemoteImageEvent read FOnRemoteImageRequest
       write FOnRemoteImageRequest;
     property OnScroll: TNotifyEvent read FOnScroll write FOnScroll;
+    // Fired on the main thread when the last image that was still on its way
+    // has arrived or failed and the document is laid out with it. Not fired
+    // for a document whose PendingImageCount was zero from the start.
+    property OnImagesLoaded: TNotifyEvent read FOnImagesLoaded write FOnImagesLoaded;
     property OnClick;
     property OnDblClick;
     property OnMouseDown;
@@ -1747,12 +1761,73 @@ begin
   Painter.DrawTextRun(TLayoutPointF.Create(Tx, Ty), Caption, Font, LabelColor);
 end;
 
+// Every image that is read here and now is placed with one layout for all of
+// them, and that layout is done before this returns.
 procedure TMarkdownViewer.ResolvePendingImages;
 begin
-  for var Source in FModel.PendingImageSources do
-  begin
-    ResolvePendingImage(Source);
+  PlaceArrivedImages;
+
+  const LayoutsBefore = FModel.LayoutCount;
+  FModel.BeginImageUpdate;
+  try
+    for var Source in FModel.PendingImageSources do
+    begin
+      ResolvePendingImage(Source);
+    end;
+  finally
+    FModel.EndImageUpdate;
   end;
+
+  const WasLaidOutAgain = (FModel.LayoutCount <> LayoutsBefore);
+  if WasLaidOutAgain then
+  begin
+    RedrawContent;
+  end;
+end;
+
+// Images that arrive from the background within one turn of the message loop
+// are placed together, once that turn has handed all of them over.
+procedure TMarkdownViewer.CollectArrivedImages;
+begin
+  if FIsCollectingArrivedImages then
+    Exit;
+
+  FIsCollectingArrivedImages := True;
+  FModel.BeginImageUpdate;
+
+  const Lifetime = FLifetime;
+  TThread.ForceQueue(nil,
+    procedure
+    begin
+      if not Lifetime.IsAlive then Exit;
+
+      PlaceArrivedImages;
+
+      const AllImagesAreIn = (FRequestedImageSources.Count = 0);
+      if AllImagesAreIn then
+        DoImagesLoaded;
+    end);
+end;
+
+procedure TMarkdownViewer.PlaceArrivedImages;
+begin
+  if not FIsCollectingArrivedImages then
+    Exit;
+
+  FIsCollectingArrivedImages := False;
+  FModel.EndImageUpdate;
+  RedrawContent;
+end;
+
+procedure TMarkdownViewer.DoImagesLoaded;
+begin
+  if Assigned(FOnImagesLoaded) then
+    FOnImagesLoaded(Self);
+end;
+
+function TMarkdownViewer.GetPendingImageCount: Integer;
+begin
+  Result := FRequestedImageSources.Count;
 end;
 
 procedure TMarkdownViewer.ResolvePendingImage(const Source: string);
@@ -1835,9 +1910,10 @@ procedure TMarkdownViewer.LoadLocalImage(const Source, FilePath: string);
 begin
   // Opening a file on another machine can wait on the network for minutes, so
   // that read happens away from this thread and arrives like a download. A
-  // file on this machine is read here, which keeps its size known to the
-  // layout as soon as the text is set.
-  if TMarkdownViewerShared.IsNetworkPath(FilePath) then
+  // file on this machine is read here unless the application chose otherwise,
+  // which keeps its size known to the layout as soon as the text is set.
+  const ReadsInBackground = FImages.LoadFilesInBackground or TMarkdownViewerShared.IsNetworkPath(FilePath);
+  if ReadsInBackground then
   begin
     FRequestedImageSources.Add(Source, True);
     FImageDownloader.ReadFile(Source, FilePath, FImages.MaxBytes);
@@ -1858,6 +1934,7 @@ procedure TMarkdownViewer.HandleImageDataArrived(const Source: string; const Dat
 begin
   FRequestedImageSources.Remove(Source);
 
+  CollectArrivedImages;
   ApplyImageData(Source, Data);
 end;
 
@@ -1905,6 +1982,8 @@ end;
 procedure TMarkdownViewer.HandleImageDownloadFailed(const Source: string);
 begin
   FRequestedImageSources.Remove(Source);
+
+  CollectArrivedImages;
   ApplyFailedImage(Source);
 end;
 

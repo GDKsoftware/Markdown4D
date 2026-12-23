@@ -363,6 +363,7 @@ type
     function TextNode(const Source: string; const Variant: TMathFontVariant; const Start: Integer): TMathNode;
     class function CellText(const Source: string): string; static;
     class function ClosingBrace(const Source: string; const Open: Integer): Integer; static;
+    class function ClosingBraces(const Source: string): TArray<Integer>; static;
     function ReadEnvironmentName: string;
     procedure ApplyLimitsCommands(const Atom: TMathNode);
     class function SpaceNode(const WidthEm: Single): TMathNode; static;
@@ -2403,6 +2404,27 @@ begin
   end;
 end;
 
+// For every position the brace that closes the group opening there, or 0, as
+// ClosingBrace answers it, read in one pass for a text that asks it of many
+// positions.
+class function TMathTreeParser.ClosingBraces(const Source: string): TArray<Integer>;
+begin
+  SetLength(Result, Length(Source) + 1);
+
+  const Open = TStack<Integer>.Create;
+  try
+    for var Index := 1 to Length(Source) do
+    begin
+      if Source[Index] = OpenBraceChar then
+        Open.Push(Index)
+      else if (Source[Index] = CloseBraceChar) and (Open.Count > 0) then
+        Result[Open.Pop] := Index;
+    end;
+  finally
+    Open.Free;
+  end;
+end;
+
 function TMathTreeParser.ReadHorizontalRules: Integer;
 begin
   Result := 0;
@@ -2424,6 +2446,7 @@ end;
 function TMathTreeParser.ReadColumnSpec: string;
 begin
   const Preamble = FScanner.ReadRawGroup;
+  const Closers = ClosingBraces(Preamble);
 
   Result := '';
   var Index := 1;
@@ -2438,9 +2461,10 @@ begin
       Result := Result + 'l';
 
     const TakesGroup = CharInSet(Current, ['p', 'm', 'b', '@', '!', '>', '<']);
-    if TakesGroup then
+    const OpensGroup = (TakesGroup and (Index <= Length(Preamble)));
+    if OpensGroup then
     begin
-      const Close = ClosingBrace(Preamble, Index);
+      const Close = Closers[Index];
       if Close > 0 then
         Index := Close + 1;
     end;

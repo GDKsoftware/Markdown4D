@@ -19,6 +19,12 @@ type
       ClipInside = 40.0;
       ProbeX = 150;
       ProbeY = 20;
+      ColumnLeft = 50;
+      ColumnRight = 150;
+      ColumnReach = 1000000;
+      InsideColumnX = 100;
+      BesideColumnX = 10;
+      MiddleY = 100;
     class function Triangle: TArray<TLayoutPointF>;
     class function Diamond: TArray<TLayoutPointF>;
 
@@ -31,6 +37,9 @@ type
 
     [Test]
     procedure FillPolygon_OutsideClip_LeavesPixelsUntouched;
+
+    [Test]
+    procedure FillPolygon_FarTallerThanTheCanvas_PaintsThePartThatShows;
   end;
 
 implementation
@@ -104,6 +113,28 @@ begin
 
     Assert.AreEqual(clWhite, Bitmap.Canvas.Pixels[ProbeX, ProbeY],
       'Polygon pixels outside the clip region must remain untouched');
+  finally
+    Bitmap.Free;
+  end;
+end;
+
+procedure TMarkdownVclPolygonTests.FillPolygon_FarTallerThanTheCanvas_PaintsThePartThatShows;
+begin
+  const Bitmap = TBitmap.Create;
+  try
+    Bitmap.PixelFormat := pf32bit;
+    Bitmap.SetSize(BitmapWidth, BitmapHeight);
+    TMarkdownVclTestBitmapHelpers.FillWhite(Bitmap);
+
+    const Column: TArray<TLayoutPointF> = [TLayoutPointF.Create(ColumnLeft, -ColumnReach), TLayoutPointF.Create(ColumnRight, -ColumnReach),
+      TLayoutPointF.Create(ColumnRight, ColumnReach), TLayoutPointF.Create(ColumnLeft, ColumnReach)];
+
+    var Painter: IPainter := TMarkdownVclPainter.Create(Bitmap.Canvas);
+    Painter.FillPolygon(Column, TLayoutColor($FF0000FF));
+    Painter := nil;
+
+    Assert.AreNotEqual(clWhite, Bitmap.Canvas.Pixels[InsideColumnX, MiddleY], 'The part of the column on the canvas must be painted');
+    Assert.AreEqual(clWhite, Bitmap.Canvas.Pixels[BesideColumnX, MiddleY], 'Pixels beside the column must remain untouched');
   finally
     Bitmap.Free;
   end;

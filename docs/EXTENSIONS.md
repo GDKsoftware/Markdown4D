@@ -665,6 +665,11 @@ as in a chart so dense that a slot cannot hold a letter and the ellipsis
 together, the label is not wrapped: it is drawn whole on a single line, and
 neighbours may overlap. The chart does not skip labels to make room.
 
+A chart holds at most 100 datasets (`TChartExtension.MaxDatasetCount`) and
+5,000 labels, or values in one dataset (`MaxPointCount`). A block with more
+stays an ordinary code block. A radar value above `scales.y.max` is drawn on
+the outer ring, so the shape never leaves the chart.
+
 Consumers can read the cached model back:
 
 ```pascal
@@ -784,7 +789,8 @@ The override claims a node **only when a model
 parses**, so anything outside the subset degrades to an ordinary highlighted code
 block instead of raising: an unknown diagram type (`gantt`, `stateDiagram`, …), a
 parse error anywhere in the body, or a flowchart or class diagram above the
-500-node ceiling.
+500-node ceiling (`TMermaidExtension.MaxNodeCount`) or with more than 2,000
+edges or relations (`MaxEdgeCount`).
 
 Streaming is handled by the document processor, which caches a model **only for a
 closed fence**: while a fence is still streaming the block stays an ordinary code

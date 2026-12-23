@@ -89,6 +89,7 @@ type
     procedure FillRectBlended(const Bounds: TLayoutRectF; const Color: TLayoutColor);
     procedure DrawResolvedImage(const Bounds: TLayoutRectF; const Graphic: TGraphic; const SourceRect: TLayoutRectF);
     procedure BlitBitmap(const Bounds: TLayoutRectF; const Bitmap: TBitmap; const SourceRect: TLayoutRectF);
+    function VisiblePart(const Extent: TRect): TRect;
     procedure BlendRaster(const Raster: TMarkdownPixelRaster; const Left, Top: Integer);
     procedure SetLayoutScale(const Value: Integer);
     function LayoutAdvances(const Text: string; const Font: TMarkdownFontStyle): TArray<Integer>;
@@ -588,12 +589,16 @@ begin
     MaxY := Max(MaxY, Path[Index].Y);
   end;
 
-  const Left = Floor(MinX) - WedgeBufferMargin;
-  const Top = Floor(MinY) - WedgeBufferMargin;
-  const BufferWidth = Ceil(MaxX) - Left + WedgeBufferMargin;
-  const BufferHeight = Ceil(MaxY) - Top + WedgeBufferMargin;
-  if (BufferWidth <= 0) or (BufferHeight <= 0) then
+  const Extent = TRect.Create(Floor(MinX) - WedgeBufferMargin, Floor(MinY) - WedgeBufferMargin,
+    Ceil(MaxX) + WedgeBufferMargin, Ceil(MaxY) + WedgeBufferMargin);
+  const Buffer = VisiblePart(Extent);
+  if Buffer.IsEmpty then
     Exit;
+
+  const Left = Buffer.Left;
+  const Top = Buffer.Top;
+  const BufferWidth = Buffer.Width;
+  const BufferHeight = Buffer.Height;
 
   // A shape whose extent holds more pixels than a raster may is left undrawn.
   if not TMarkdownPixelRaster.Fits(BufferWidth, BufferHeight) then
@@ -609,6 +614,35 @@ begin
   const Raster = TMarkdownPolygonRasterizer.Fill(Local, Color, BufferWidth, BufferHeight);
 
   BlendRaster(Raster, Left, Top);
+end;
+
+// The part of the extent of a shape that the canvas can show, so a shape that
+// runs far past the view costs what is seen of it. Empty when nothing of it
+// can show. A metafile is left alone: its clip box is that of the reference
+// device, not of the page being recorded.
+function TMarkdownVclPainter.VisiblePart(const Extent: TRect): TRect;
+begin
+  Result := Extent;
+
+  const IsRecording = (GetObjectType(FCanvas.Handle) = OBJ_ENHMETADC);
+  if IsRecording then
+    Exit;
+
+  var Clip: TRect;
+  const Region = GetClipBox(FCanvas.Handle, Clip);
+
+  const IsClipUnknown = (Region = ERROR);
+  if IsClipUnknown then
+    Exit;
+
+  const ShowsNothing = (Region = NULLREGION);
+  if ShowsNothing then
+  begin
+    Result := TRect.Empty;
+    Exit;
+  end;
+
+  Result := TRect.Intersect(Extent, Clip);
 end;
 
 // Hands a premultiplied BGRA buffer to GDI through a top-down DIB section,
@@ -808,12 +842,16 @@ begin
     end;
   end;
 
-  const Left = Floor(MinX) - WedgeBufferMargin;
-  const Top = Floor(MinY) - WedgeBufferMargin;
-  const BufferWidth = Ceil(MaxX) - Left + WedgeBufferMargin;
-  const BufferHeight = Ceil(MaxY) - Top + WedgeBufferMargin;
-  if (BufferWidth <= 0) or (BufferHeight <= 0) then
+  const Extent = TRect.Create(Floor(MinX) - WedgeBufferMargin, Floor(MinY) - WedgeBufferMargin,
+    Ceil(MaxX) + WedgeBufferMargin, Ceil(MaxY) + WedgeBufferMargin);
+  const Buffer = VisiblePart(Extent);
+  if Buffer.IsEmpty then
     Exit;
+
+  const Left = Buffer.Left;
+  const Top = Buffer.Top;
+  const BufferWidth = Buffer.Width;
+  const BufferHeight = Buffer.Height;
 
   // A shape whose extent holds more pixels than a raster may is left undrawn.
   if not TMarkdownPixelRaster.Fits(BufferWidth, BufferHeight) then

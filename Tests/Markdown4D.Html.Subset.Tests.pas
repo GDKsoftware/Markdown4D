@@ -125,6 +125,16 @@ type
     procedure Convert_SummaryWithMoreThanAHeading_StaysBold;
 
     [Test]
+    [TestCase('Summary left open', '<details><summary><h2>Title</h2>,True')]
+    [TestCase('Blanks around the heading', '<details><summary> <h2>Title</h2> </summary>text</details>,True')]
+    [TestCase('A second heading after the summary', '<details><summary><h2>Title</h2></summary><h2>Two</h2></details>,True')]
+    [TestCase('Two headings in the summary', '<details><summary><h2>Title</h2><h2>Two</h2></summary></details>,False')]
+    [TestCase('A heading after an open summary', '<details><summary><h2>Title</h2><p>a</p><h3>Two</h3>,False')]
+    [TestCase('Text before the heading', '<details><summary>x <h2>Title</h2></summary></details>,False')]
+    [TestCase('A second summary before the heading', '<details><summary><summary><h2>Title</h2></summary></details>,False')]
+    procedure Convert_Summary_IsAHeadingOnlyWhenItHoldsExactlyOne(const Html: string; const ExpectedHeading: Boolean);
+
+    [Test]
     procedure Convert_Preformatted_BecomesFencedBlock;
 
     [Test]
@@ -352,6 +362,15 @@ end;
 procedure TMarkdownHtmlSubsetTests.Convert_SummaryThatIsOneHeading_BecomesThatHeading(const Heading, Expected: string);
 begin
   AssertConverts(Format('<details><summary>%s</summary></details>', [Heading]), Expected);
+end;
+
+procedure TMarkdownHtmlSubsetTests.Convert_Summary_IsAHeadingOnlyWhenItHoldsExactlyOne(const Html: string;
+  const ExpectedHeading: Boolean);
+begin
+  const Converted = TMarkdownHtmlSubset.ToMarkdown(Html).Trim;
+
+  Assert.AreEqual(ExpectedHeading, Converted.StartsWith('## Title'), Converted);
+  Assert.AreEqual(not ExpectedHeading, Converted.StartsWith('**'), Converted);
 end;
 
 procedure TMarkdownHtmlSubsetTests.Convert_SummaryWithMoreThanAHeading_StaysBold;

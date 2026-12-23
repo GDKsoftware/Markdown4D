@@ -23,6 +23,10 @@ type
       EdgePastThePixelLimit = 9000;
       ImageFileName = 'picture.png';
       MissingFileName = 'missing.png';
+      ThreeSpellingsFormat = '![a](%0:s/picture.png) ![b](%0:s/./picture.png) ![c](%0:s/././picture.png)';
+      SpellingCount = 3;
+      ArrivalTimeoutMilliseconds = 10000;
+      PumpMilliseconds = 10;
       ImageMarkdownFormat = '![x](%s)';
       PngSignature: array[0..7] of Byte = ($89, $50, $4E, $47, $0D, $0A, $1A, $0A);
       PngHeaderChunkName = 'IHDR';
@@ -33,6 +37,11 @@ type
     var
       FHostForm: TTestHostForm;
       FFolder: string;
+      FImagesLoadedCount: Integer;
+    function ThreeImagesMarkdown: string;
+    function ImageWidths(const Viewer: TMarkdownViewer): TArray<Single>;
+    procedure CountImagesLoaded(Sender: TObject);
+    procedure WaitForImagesLoaded;
     function NewHostedViewer: TMarkdownViewer;
     function ImageWidthOf(const FileName: string; const MaxBytes: Integer): Single;
     function WritePng(const Width, Height: Integer): Int64;
@@ -92,6 +101,18 @@ type
     procedure LocalImage_LargerThanMaxBytes_IsShownAsMissing;
     [Test]
     procedure LocalImage_AnnouncingMorePixelsThanTheLimit_IsShownAsMissing;
+
+    [Test]
+    procedure LocalImages_ReadWhileTheTextIsSet_AreLaidOutOnce;
+    [Test]
+    procedure LocalImages_ReadWhileTheTextIsSet_LeaveNothingPending;
+    [Test]
+    procedure LocalImages_ReadInBackground_ArriveLaterAndAreAnnouncedOnce;
+
+    [Test]
+    [TestCase('A file that exists', 'picture.png,True')]
+    [TestCase('A file that does not exist', 'missing.png,False')]
+    procedure FileRead_OnItsOwnThread_HandsOverWhatItRead(const FileName: string; const ExpectedRead: Boolean);
   end;
 
 implementation
@@ -99,9 +120,12 @@ implementation
 uses
   System.IOUtils,
   System.ZLib,
+  System.Diagnostics,
+  System.SyncObjs,
   Markdown4D.Layout.Interfaces,
   Markdown4D.Layout.DisplayList,
   Markdown4D.Image.Header,
+  Markdown4D.Viewer.ImageFileRead,
   Markdown4D.Viewer.Shared;
 
 { TViewerImageLimitsTests }
@@ -110,6 +134,7 @@ procedure TViewerImageLimitsTests.Setup;
 begin
   FFolder := TPath.Combine(TPath.GetTempPath, TPath.GetGUIDFileName);
   TDirectory.CreateDirectory(FFolder);
+  FImagesLoadedCount := 0;
 end;
 
 procedure TViewerImageLimitsTests.TearDown;
@@ -403,6 +428,124 @@ begin
   const Width = ImageWidthOf(ImageFileName, NoBound);
 
   Assert.AreEqual(MissingWidth, Width);
+end;
+
+procedure TViewerImageLimitsTests.FileRead_OnItsOwnThread_HandsOverWhatItRead(const FileName: string; const ExpectedRead: Boolean);
+begin
+  const NothingYet = -1;
+  const NoByteBound = 0;
+  const FileSize = WritePng(SmallWidth, SmallHeight);
+  var ReadLength := NothingYet;
+  var WasFileRead := False;
+
+  const FileRead = TMarkdownImageFileRead.Start(TPath.Combine(FFolder, FileName), NoByteBound,
+    procedure(const WasRead: Boolean; const Data: TBytes)
+    begin
+      WasFileRead := WasRead;
+      TInterlocked.Exchange(ReadLength, Length(Data));
+    end);
+
+  const Watch = TStopwatch.StartNew;
+  while (TInterlocked.CompareExchange(ReadLength, NothingYet, NothingYet) = NothingYet) and (Watch.ElapsedMilliseconds < ArrivalTimeoutMilliseconds) do
+  begin
+    Sleep(PumpMilliseconds);
+  end;
+  FileRead.Cancel;
+
+  Assert.IsTrue(FileRead.IsFinished);
+  Assert.AreEqual(ExpectedRead, WasFileRead);
+  if ExpectedRead then
+    Assert.AreEqual(Integer(FileSize), ReadLength)
+  else
+    Assert.AreEqual(0, ReadLength);
+end;
+
+function TViewerImageLimitsTests.ThreeImagesMarkdown: string;
+begin
+  const Folder = FFolder.Replace('\', '/');
+
+  Result := Format(ThreeSpellingsFormat, [Folder]);
+end;
+
+function TViewerImageLimitsTests.ImageWidths(const Viewer: TMarkdownViewer): TArray<Single>;
+begin
+  Result := [];
+
+  const DisplayList = Viewer.DisplayList;
+  for var Index := 0 to DisplayList.ItemCount - 1 do
+  begin
+    var Image: IDisplayImage;
+    if Supports(DisplayList.Items[Index], IDisplayImage, Image) then
+      Result := Result + [Image.Bounds.Width];
+  end;
+end;
+
+procedure TViewerImageLimitsTests.CountImagesLoaded(Sender: TObject);
+begin
+  Inc(FImagesLoadedCount);
+end;
+
+// What a background read hands over reaches the main thread through its
+// queue, which a test has to empty itself.
+procedure TViewerImageLimitsTests.WaitForImagesLoaded;
+begin
+  const Watch = TStopwatch.StartNew;
+
+  while (FImagesLoadedCount = 0) and (Watch.ElapsedMilliseconds < ArrivalTimeoutMilliseconds) do
+  begin
+    CheckSynchronize(PumpMilliseconds);
+  end;
+
+  CheckSynchronize(PumpMilliseconds);
+end;
+
+procedure TViewerImageLimitsTests.LocalImages_ReadWhileTheTextIsSet_AreLaidOutOnce;
+begin
+  WritePng(SmallWidth, SmallHeight);
+  const Viewer = NewHostedViewer;
+  const LayoutsBefore = Viewer.LayoutCount;
+
+  Viewer.Text := ThreeImagesMarkdown;
+
+  const ForTheTextAndForTheImages = 2;
+  Assert.AreEqual(LayoutsBefore + ForTheTextAndForTheImages, Viewer.LayoutCount);
+end;
+
+procedure TViewerImageLimitsTests.LocalImages_ReadWhileTheTextIsSet_LeaveNothingPending;
+begin
+  WritePng(SmallWidth, SmallHeight);
+  const Viewer = NewHostedViewer;
+  Viewer.OnImagesLoaded := CountImagesLoaded;
+
+  Viewer.Text := ThreeImagesMarkdown;
+
+  const Widths = ImageWidths(Viewer);
+  Assert.AreEqual(0, Viewer.PendingImageCount);
+  Assert.AreEqual(SpellingCount, Integer(Length(Widths)));
+  Assert.AreEqual<Single>(SmallWidth, Widths[0]);
+  Assert.AreEqual(0, FImagesLoadedCount);
+end;
+
+procedure TViewerImageLimitsTests.LocalImages_ReadInBackground_ArriveLaterAndAreAnnouncedOnce;
+begin
+  WritePng(SmallWidth, SmallHeight);
+  const Viewer = NewHostedViewer;
+  Viewer.Images.LoadFilesInBackground := True;
+  Viewer.OnImagesLoaded := CountImagesLoaded;
+
+  Viewer.Text := ThreeImagesMarkdown;
+  const PendingAfterTheText = Viewer.PendingImageCount;
+  WaitForImagesLoaded;
+
+  const Widths = ImageWidths(Viewer);
+  Assert.AreEqual(SpellingCount, PendingAfterTheText);
+  Assert.AreEqual(0, Viewer.PendingImageCount);
+  Assert.AreEqual(1, FImagesLoadedCount);
+  Assert.AreEqual(SpellingCount, Integer(Length(Widths)));
+  for var Width in Widths do
+  begin
+    Assert.AreEqual<Single>(SmallWidth, Width);
+  end;
 end;
 
 end.

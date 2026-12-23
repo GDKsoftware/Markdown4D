@@ -21,6 +21,10 @@ type
       EdgePastThePixelLimit = 9000;
       ImageFileName = 'picture.png';
       MissingFileName = 'missing.png';
+      ThreeSpellingsFormat = '![a](%0:s/picture.png) ![b](%0:s/./picture.png) ![c](%0:s/././picture.png)';
+      SpellingCount = 3;
+      ArrivalTimeoutMilliseconds = 10000;
+      PumpMilliseconds = 10;
       ImageMarkdownFormat = '![x](%s)';
       PngWidthOffset = 16;
       PngHeightOffset = 20;
@@ -28,6 +32,11 @@ type
     var
       FViewer: TMarkdownViewer;
       FFolder: string;
+      FImagesLoadedCount: Integer;
+    function ThreeImagesMarkdown: string;
+    function ImageWidths(const Viewer: TMarkdownViewer): TArray<Single>;
+    procedure CountImagesLoaded(Sender: TObject);
+    procedure WaitForImagesLoaded;
     function ImagePath: string;
     function ImageWidthOf(const FileName: string; const MaxBytes: Integer): Single;
     function WritePng: Int64;
@@ -46,12 +55,21 @@ type
     procedure LocalImage_LargerThanMaxBytes_IsShownAsMissing;
     [Test]
     procedure LocalImage_AnnouncingMorePixelsThanTheLimit_IsShownAsMissing;
+
+    [Test]
+    procedure LocalImages_ReadWhileTheTextIsSet_AreLaidOutOnce;
+    [Test]
+    procedure LocalImages_ReadWhileTheTextIsSet_LeaveNothingPending;
+    [Test]
+    procedure LocalImages_ReadInBackground_ArriveLaterAndAreAnnouncedOnce;
   end;
 
 implementation
 
 uses
   System.IOUtils,
+  System.Classes,
+  System.Diagnostics,
   FMX.Graphics,
   Markdown4D.Layout.Interfaces,
   Markdown4D.Layout.DisplayList;
@@ -62,6 +80,7 @@ procedure TFmxViewerImageLimitsTests.Setup;
 begin
   FFolder := TPath.Combine(TPath.GetTempPath, TPath.GetGUIDFileName);
   TDirectory.CreateDirectory(FFolder);
+  FImagesLoadedCount := 0;
 
   FViewer := TMarkdownViewer.Create(nil);
   FViewer.Width := ControlWidth;
@@ -165,6 +184,91 @@ begin
   const Width = ImageWidthOf(ImageFileName, NoByteBound);
 
   Assert.AreEqual(MissingWidth, Width);
+end;
+
+function TFmxViewerImageLimitsTests.ThreeImagesMarkdown: string;
+begin
+  const Folder = FFolder.Replace('\', '/');
+
+  Result := Format(ThreeSpellingsFormat, [Folder]);
+end;
+
+function TFmxViewerImageLimitsTests.ImageWidths(const Viewer: TMarkdownViewer): TArray<Single>;
+begin
+  Result := [];
+
+  const DisplayList = Viewer.DisplayList;
+  for var Index := 0 to DisplayList.ItemCount - 1 do
+  begin
+    var Image: IDisplayImage;
+    if Supports(DisplayList.Items[Index], IDisplayImage, Image) then
+      Result := Result + [Image.Bounds.Width];
+  end;
+end;
+
+procedure TFmxViewerImageLimitsTests.CountImagesLoaded(Sender: TObject);
+begin
+  Inc(FImagesLoadedCount);
+end;
+
+// What a background read hands over reaches the main thread through its
+// queue, which a test has to empty itself.
+procedure TFmxViewerImageLimitsTests.WaitForImagesLoaded;
+begin
+  const Watch = TStopwatch.StartNew;
+
+  while (FImagesLoadedCount = 0) and (Watch.ElapsedMilliseconds < ArrivalTimeoutMilliseconds) do
+  begin
+    CheckSynchronize(PumpMilliseconds);
+  end;
+
+  CheckSynchronize(PumpMilliseconds);
+end;
+
+procedure TFmxViewerImageLimitsTests.LocalImages_ReadWhileTheTextIsSet_AreLaidOutOnce;
+begin
+  WritePng;
+  const LayoutsBefore = FViewer.LayoutCount;
+
+  FViewer.Text := ThreeImagesMarkdown;
+
+  const ForTheTextAndForTheImages = 2;
+  Assert.AreEqual(LayoutsBefore + ForTheTextAndForTheImages, FViewer.LayoutCount);
+end;
+
+procedure TFmxViewerImageLimitsTests.LocalImages_ReadWhileTheTextIsSet_LeaveNothingPending;
+begin
+  WritePng;
+  FViewer.OnImagesLoaded := CountImagesLoaded;
+
+  FViewer.Text := ThreeImagesMarkdown;
+
+  const Widths = ImageWidths(FViewer);
+  Assert.AreEqual(0, FViewer.PendingImageCount);
+  Assert.AreEqual(SpellingCount, Integer(Length(Widths)));
+  Assert.AreEqual<Single>(SmallWidth, Widths[0]);
+  Assert.AreEqual(0, FImagesLoadedCount);
+end;
+
+procedure TFmxViewerImageLimitsTests.LocalImages_ReadInBackground_ArriveLaterAndAreAnnouncedOnce;
+begin
+  WritePng;
+  FViewer.Images.LoadFilesInBackground := True;
+  FViewer.OnImagesLoaded := CountImagesLoaded;
+
+  FViewer.Text := ThreeImagesMarkdown;
+  const PendingAfterTheText = FViewer.PendingImageCount;
+  WaitForImagesLoaded;
+
+  const Widths = ImageWidths(FViewer);
+  Assert.AreEqual(SpellingCount, PendingAfterTheText);
+  Assert.AreEqual(0, FViewer.PendingImageCount);
+  Assert.AreEqual(1, FImagesLoadedCount);
+  Assert.AreEqual(SpellingCount, Integer(Length(Widths)));
+  for var Width in Widths do
+  begin
+    Assert.AreEqual<Single>(SmallWidth, Width);
+  end;
 end;
 
 end.

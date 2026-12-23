@@ -143,6 +143,8 @@ type
       FHighlightRects: TArray<TLayoutRectF>;
       FImageSlots: TDictionary<string, TImageSlot>;
       FImageSlotOrder: TList<string>;
+      FImageUpdateDepth: Integer;
+      FHasUnplacedImages: Boolean;
       FOnExtensionError: TMarkdownExtensionErrorEvent;
       FFormulaCopyText: TMarkdownFormulaCopyText;
       FZoom: Integer;
@@ -342,6 +344,11 @@ type
     function SourceLineToScrollOffset(const SourceLine: Integer): Single;
     function ScrollOffsetToSourceLine(const Offset: Single): Integer;
     function PendingImageSources: TArray<string>;
+    // Between the two, images that arrive are remembered and the document is
+    // laid out once for all of them when the last EndImageUpdate is reached,
+    // instead of once for each.
+    procedure BeginImageUpdate;
+    procedure EndImageUpdate;
     procedure NotifyImageArrived(const Source: string; const Size: TLayoutSizeF);
     procedure NotifyImageFailed(const Source: string);
     function ImageSlotState(const Source: string): TMarkdownImageSlotState;
@@ -1748,7 +1755,26 @@ begin
   Slot.State := TMarkdownImageSlotState.Loaded;
   Slot.Size := Size;
   FImageSlots[Source] := Slot;
-  Relayout;
+
+  const IsCollecting = (FImageUpdateDepth > 0);
+  if IsCollecting then
+    FHasUnplacedImages := True
+  else
+    Relayout;
+end;
+
+procedure TMarkdownViewerModel.BeginImageUpdate;
+begin
+  Inc(FImageUpdateDepth);
+end;
+
+procedure TMarkdownViewerModel.EndImageUpdate;
+begin
+  Dec(FImageUpdateDepth);
+
+  const PlacesImagesNow = (FImageUpdateDepth = 0) and FHasUnplacedImages;
+  if PlacesImagesNow then
+    Relayout;
 end;
 
 procedure TMarkdownViewerModel.NotifyImageFailed(const Source: string);
@@ -2582,6 +2608,7 @@ begin
   FLaidOutText := FText;
   FTextChanged := False;
   FLastLayoutMilliseconds := Watch.ElapsedMilliseconds;
+  FHasUnplacedImages := False;
   Inc(FLayoutCount);
   FDraggedScroller := -1;
   RestoreScrollerOffsets;

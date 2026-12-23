@@ -94,11 +94,88 @@ type
     procedure Parse_MathOpenersWithoutCloser_StaysUnderBudget;
   end;
 
+  // Each test repeats one shape that used to cost a pass over everything
+  // before it for every repetition. Where one pass takes long enough to time
+  // steadily, the test doubles the shape and asks for about double the time.
+  [TestFixture]
+  TRenderingBudgetTests = class
+  private
+    const
+      BudgetMilliseconds = 500.0;
+      ScalingRatioBudget = 3.0;
+      ViewportWidth = 800.0;
+      ViewportHeight = 600.0;
+      SvgOpening = '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d">';
+      SvgClosing = '</svg>';
+      SmallDrawingSize = 100;
+      LargeDrawingSize = 3000;
+      StrokedPointTripleCount = 5000;
+      SubPathCount = 10000;
+      SmallShapeCount = 100;
+      OpenSummaryCount = 8000;
+      UnmatchedBlockTagCount = 64000;
+      UnmatchedInlineTagCount = 8000;
+      OpenQuoteCount = 8000;
+      AlignedLineCount = 16000;
+      FrontMatterItemCount = 20000;
+      ArrayPreambleGroupCount = 100000;
+    class function LayoutMilliseconds(const Markdown: string): Double; static;
+    class function RasterizeMilliseconds(const Svg: string): Double; static;
+    class function StrokedPolyline(const PointTripleCount: Integer): string; static;
+    class function UnmatchedInlineTags(const Count: Integer): string; static;
+    class procedure AssertWithinBudget(const Milliseconds: Double; const Subject: string); static;
+    class procedure AssertScalesInProportion(const SmallMilliseconds, LargeMilliseconds: Double; const Subject: string); static;
+
+  public
+    [SetupFixture]
+    procedure SetupFixture;
+
+    [Test]
+    procedure Rasterize_LongStrokedPolyline_ScalesInProportion;
+
+    [Test]
+    procedure Rasterize_ManySubPathsOnTheSameRows_StaysUnderBudget;
+
+    [Test]
+    procedure Rasterize_ManySmallShapesInALargeDrawing_StaysUnderBudget;
+
+    [Test]
+    procedure HtmlSubset_ManySummariesLeftOpen_StaysUnderBudget;
+
+    [Test]
+    procedure HtmlSubset_ManyClosingTagsThatCloseNothing_StaysUnderBudget;
+
+    [Test]
+    procedure Layout_ManyInlineClosingTagsThatCloseNothing_ScalesInProportion;
+
+    [Test]
+    procedure Layout_ManyQuotesLeftOpen_ScalesInProportion;
+
+    [Test]
+    procedure Layout_ManyAlignedLines_StaysUnderBudget;
+
+    [Test]
+    procedure Layout_ManyGroupsLeftOpenInAnArrayPreamble_StaysUnderBudget;
+
+    [Test]
+    procedure FrontMatterTable_LongList_StaysUnderBudget;
+  end;
+
 implementation
 
 uses
   System.SysUtils,
   System.StrUtils,
+  System.Diagnostics,
+  Markdown4D.Pipeline,
+  Markdown4D.Html.Subset,
+  Markdown4D.Extensions.FrontMatter,
+  Markdown4D.Image.Svg,
+  Markdown4D.Image.Svg.Native,
+  Markdown4D.Layout.Interfaces,
+  Markdown4D.Layout.FakeMeasurer,
+  Markdown4D.Theme,
+  Markdown4D.Viewer.Model,
   Markdown4D.Benchmarks.Scenarios;
 
 procedure TPerformanceBudgetTests.SetupFixture;
@@ -250,6 +327,152 @@ begin
   const Source = DupeString('$a ', RepeatedFragmentCount);
 
   AssertParsesWithinBudget(Source, TMarkdownDialect.Gfm);
+end;
+
+procedure TRenderingBudgetTests.SetupFixture;
+begin
+  RegisterNativeSvgRasterizer;
+end;
+
+class function TRenderingBudgetTests.LayoutMilliseconds(const Markdown: string): Double;
+begin
+  const Theme = TMarkdownTheme.CreateLight;
+  try
+    const Measurer: ITextMeasurer = TFakeTextMeasurer.Create;
+    const Model = TMarkdownViewerModel.Create(Theme, Measurer);
+    try
+      Model.SetViewport(ViewportWidth, ViewportHeight);
+
+      const Watch = TStopwatch.StartNew;
+      Model.Text := Markdown;
+      Result := Watch.Elapsed.TotalMilliseconds;
+    finally
+      Model.Free;
+    end;
+  finally
+    Theme.Free;
+  end;
+end;
+
+class function TRenderingBudgetTests.RasterizeMilliseconds(const Svg: string): Double;
+begin
+  const Data = TEncoding.UTF8.GetBytes(Svg);
+
+  const Watch = TStopwatch.StartNew;
+  var Raster: TMarkdownSvgRaster;
+  Assert.IsTrue(TMarkdownSvgSupport.TryRasterize(Data, 0, 0, Raster), 'The drawing must rasterize');
+  Result := Watch.Elapsed.TotalMilliseconds;
+end;
+
+class procedure TRenderingBudgetTests.AssertWithinBudget(const Milliseconds: Double; const Subject: string);
+begin
+  const WithinBudget = (Milliseconds < BudgetMilliseconds);
+  Assert.IsTrue(WithinBudget, Format('%s took %.3f ms which exceeds the %.1f ms budget', [Subject, Milliseconds, BudgetMilliseconds]));
+end;
+
+class procedure TRenderingBudgetTests.AssertScalesInProportion(const SmallMilliseconds, LargeMilliseconds: Double;
+  const Subject: string);
+begin
+  const Ratio = TBenchmarkScenarios.ScalingRatio(SmallMilliseconds, LargeMilliseconds);
+  const WithinBudget = (Ratio < ScalingRatioBudget);
+  Assert.IsTrue(WithinBudget, Format('%s: twice as many took %.3f ms against %.3f ms, a ratio of %.3f which exceeds the %.1f budget',
+    [Subject, LargeMilliseconds, SmallMilliseconds, Ratio, ScalingRatioBudget]));
+end;
+
+class function TRenderingBudgetTests.StrokedPolyline(const PointTripleCount: Integer): string;
+begin
+  Result := Format(SvgOpening, [SmallDrawingSize, SmallDrawingSize]) + '<polyline fill="none" stroke="black" points="' +
+    DupeString('1,1 9,1 9,9 ', PointTripleCount) + '"/>' + SvgClosing;
+end;
+
+procedure TRenderingBudgetTests.Rasterize_LongStrokedPolyline_ScalesInProportion;
+begin
+  const Small = RasterizeMilliseconds(StrokedPolyline(StrokedPointTripleCount));
+  const Large = RasterizeMilliseconds(StrokedPolyline(2 * StrokedPointTripleCount));
+
+  AssertScalesInProportion(Small, Large, 'A stroked polyline');
+end;
+
+procedure TRenderingBudgetTests.Rasterize_ManySubPathsOnTheSameRows_StaysUnderBudget;
+begin
+  const Svg = Format(SvgOpening, [SmallDrawingSize, SmallDrawingSize]) + '<path d="' + DupeString('M1 1L9 9L1 9Z', SubPathCount) +
+    '"/>' + SvgClosing;
+
+  AssertWithinBudget(RasterizeMilliseconds(Svg), Format('A path of %d sub-paths', [SubPathCount]));
+end;
+
+procedure TRenderingBudgetTests.Rasterize_ManySmallShapesInALargeDrawing_StaysUnderBudget;
+begin
+  const Svg = Format(SvgOpening, [LargeDrawingSize, LargeDrawingSize]) + DupeString('<rect width="1" height="1"/>', SmallShapeCount) +
+    SvgClosing;
+
+  AssertWithinBudget(RasterizeMilliseconds(Svg), Format('%d small shapes in a large drawing', [SmallShapeCount]));
+end;
+
+procedure TRenderingBudgetTests.HtmlSubset_ManySummariesLeftOpen_StaysUnderBudget;
+begin
+  const Html = '<details>' + DupeString('<summary><h1>', OpenSummaryCount);
+
+  const Watch = TStopwatch.StartNew;
+  TMarkdownHtmlSubset.ToMarkdown(Html);
+
+  AssertWithinBudget(Watch.Elapsed.TotalMilliseconds, Format('%d summaries left open', [OpenSummaryCount]));
+end;
+
+procedure TRenderingBudgetTests.HtmlSubset_ManyClosingTagsThatCloseNothing_StaysUnderBudget;
+begin
+  const Html = DupeString('<b>', UnmatchedBlockTagCount) + DupeString('</i>', UnmatchedBlockTagCount);
+
+  const Watch = TStopwatch.StartNew;
+  TMarkdownHtmlSubset.ToMarkdown(Html);
+
+  AssertWithinBudget(Watch.Elapsed.TotalMilliseconds, Format('%d closing tags that close nothing', [UnmatchedBlockTagCount]));
+end;
+
+class function TRenderingBudgetTests.UnmatchedInlineTags(const Count: Integer): string;
+begin
+  Result := 'a ' + DupeString('<b>', Count) + DupeString('</i>', Count);
+end;
+
+procedure TRenderingBudgetTests.Layout_ManyInlineClosingTagsThatCloseNothing_ScalesInProportion;
+begin
+  const Small = LayoutMilliseconds(UnmatchedInlineTags(UnmatchedInlineTagCount));
+  const Large = LayoutMilliseconds(UnmatchedInlineTags(2 * UnmatchedInlineTagCount));
+
+  AssertScalesInProportion(Small, Large, 'Closing tags that close nothing');
+end;
+
+procedure TRenderingBudgetTests.Layout_ManyQuotesLeftOpen_ScalesInProportion;
+begin
+  const Small = LayoutMilliseconds(DupeString('<q>a', OpenQuoteCount));
+  const Large = LayoutMilliseconds(DupeString('<q>a', 2 * OpenQuoteCount));
+
+  AssertScalesInProportion(Small, Large, 'Quotes left open');
+end;
+
+procedure TRenderingBudgetTests.Layout_ManyAlignedLines_StaysUnderBudget;
+begin
+  const Markdown = '<p align="center">' + DupeString('a<br>', AlignedLineCount) + '</p>';
+
+  AssertWithinBudget(LayoutMilliseconds(Markdown), Format('%d centred lines', [AlignedLineCount]));
+end;
+
+procedure TRenderingBudgetTests.Layout_ManyGroupsLeftOpenInAnArrayPreamble_StaysUnderBudget;
+begin
+  const Markdown = '$$\begin{array}{' + DupeString('p{', ArrayPreambleGroupCount) + '}x\end{array}$$';
+
+  AssertWithinBudget(LayoutMilliseconds(Markdown), Format('An array preamble with %d groups left open', [ArrayPreambleGroupCount]));
+end;
+
+procedure TRenderingBudgetTests.FrontMatterTable_LongList_StaysUnderBudget;
+begin
+  const Pipeline = TMarkdownPipeline.Create.UseGfm.Use(TFrontMatterExtension.Create).FrontMatterTable.Build;
+  const Markdown = '---'#10'tags:'#10 + DupeString('  - a'#10, FrontMatterItemCount) + '---'#10'Body';
+
+  const Watch = TStopwatch.StartNew;
+  Pipeline.ToHtml(Markdown);
+
+  AssertWithinBudget(Watch.Elapsed.TotalMilliseconds, Format('A front matter list of %d items', [FrontMatterItemCount]));
 end;
 
 end.

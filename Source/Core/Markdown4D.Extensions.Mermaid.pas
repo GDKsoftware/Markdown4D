@@ -277,6 +277,7 @@ type
       MermaidModelExtensionKey = 'markdown4d.mermaid.model';
       MermaidProcessorPriority = TMarkdownPriorities.ExtensionProcessor;
       MaxNodeCount = 500;
+      MaxEdgeCount = 2000;
     procedure Setup(const Pipeline: IMarkdownPipelineBuilder);
     class function IsMermaidCodeBlock(const Node: IMarkdownNode): Boolean;
     class function TryParse(const Code: IMarkdownCodeBlock; out Model: IMermaidModel): Boolean;
@@ -426,8 +427,8 @@ type
     destructor Destroy; override;
     function TryEnsureNode(const Id: string; const Shape: TMermaidNodeShape; const Caption: string;
       const Explicit: Boolean; out Index: Integer): Boolean;
-    procedure AddEdge(const SourceIndex, TargetIndex: Integer; const Caption: string;
-      const Stroke: TMermaidEdgeStroke; const HasArrowHead: Boolean);
+    function TryAddEdge(const SourceIndex, TargetIndex: Integer; const Caption: string;
+      const Stroke: TMermaidEdgeStroke; const HasArrowHead: Boolean): Boolean;
     function EnsureParticipant(const Id, Caption: string; const IsActor: Boolean): Integer;
     procedure AddMessage(const SourceIndex, TargetIndex: Integer; const Caption: string;
       const Line: TMermaidMessageLine; const Head: TMermaidMessageHead; const Activate, Deactivate: Boolean);
@@ -820,10 +821,18 @@ begin
   Result := True;
 end;
 
-procedure TMermaidModel.AddEdge(const SourceIndex, TargetIndex: Integer; const Caption: string;
-  const Stroke: TMermaidEdgeStroke; const HasArrowHead: Boolean);
+function TMermaidModel.TryAddEdge(const SourceIndex, TargetIndex: Integer; const Caption: string;
+  const Stroke: TMermaidEdgeStroke; const HasArrowHead: Boolean): Boolean;
 begin
+  if FEdges.Count >= TMermaidExtension.MaxEdgeCount then
+  begin
+    Result := False;
+    Exit;
+  end;
+
   FEdges.Add(TMermaidEdge.Create(SourceIndex, TargetIndex, Caption, Stroke, HasArrowHead));
+
+  Result := True;
 end;
 
 function TMermaidModel.EnsureParticipant(const Id, Caption: string; const IsActor: Boolean): Integer;
@@ -1223,7 +1232,11 @@ begin
       Exit;
     end;
 
-    Model.AddEdge(PrevIndex, NextIndex, EdgeLabel, Stroke, HasArrowHead);
+    if not Model.TryAddEdge(PrevIndex, NextIndex, EdgeLabel, Stroke, HasArrowHead) then
+    begin
+      Result := False;
+      Exit;
+    end;
 
     PrevIndex := NextIndex;
     SkipSpaces(Line, Index);
