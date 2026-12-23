@@ -151,6 +151,8 @@ procedure TPadController.NewDocument;
 begin
   FWorkspace.NewDocument;
   SwitchToDocument(FWorkspace.ActiveIndex);
+
+  FShell.FocusEditor;
 end;
 
 procedure TPadController.OpenViaDialog;
