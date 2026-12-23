@@ -141,6 +141,12 @@ type
     procedure Radar_ProducesPolygonPerDataset;
 
     [Test]
+    [TestCase('A value far above the scale maximum', '1000000')]
+    [TestCase('A value at the scale maximum', '10')]
+    [TestCase('A value below the scale maximum', '4')]
+    procedure Radar_AnyValue_StaysInsideTheChart(const Value: Integer);
+
+    [Test]
     procedure Scatter_ProducesMarkerPerPoint;
 
     [Test]
@@ -691,6 +697,31 @@ begin
   const Items = ModelItems('radar-multi');
   Assert.IsTrue(CountKind(Items, TDisplayItemKind.Polygon) >= 2,
     'A radar chart must emit one filled polygon per dataset');
+end;
+
+procedure TChartLayoutTests.Radar_AnyValue_StaysInsideTheChart(const Value: Integer);
+begin
+  const Json = Format('{"type":"chart","data":{"type":"radar","data":{"labels":["a","b","c"],' +
+    '"datasets":[{"label":"s","data":[%d,%d,%d]}]},"options":{"scales":{"y":{"max":10}}}}}', [Value, Value, Value]);
+
+  const Items = MarkdownItems(Format(ChartFence, [Json]));
+
+  var PolygonCount := 0;
+  for var Item in Items do
+  begin
+    var Polygon: IDisplayPolygon;
+    if not Supports(Item, IDisplayPolygon, Polygon) then
+      Continue;
+
+    Inc(PolygonCount);
+    for var Index := 0 to Polygon.PointCount - 1 do
+    begin
+      const Point = Polygon.Points[Index];
+      const IsInside = (Point.X >= 0) and (Point.X <= ChartWidth) and (Point.Y >= 0) and (Point.Y <= ChartHeight);
+      Assert.IsTrue(IsInside, Format('Point %d at (%g, %g) lies outside the chart', [Index, Point.X, Point.Y]));
+    end;
+  end;
+  Assert.IsTrue(PolygonCount >= 1, 'The dataset must still be drawn');
 end;
 
 procedure TChartLayoutTests.Scatter_ProducesMarkerPerPoint;

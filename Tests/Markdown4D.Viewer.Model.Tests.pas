@@ -183,6 +183,12 @@ type
     procedure ImageArrived_TriggersRelayoutExactlyOnce;
 
     [Test]
+    procedure ImagesArrived_InsideOneUpdate_AreLaidOutOnce;
+
+    [Test]
+    procedure ImageUpdate_WithoutArrivedImages_DoesNotLayOutAgain;
+
+    [Test]
     procedure ImageFailed_MarksSlotFailed;
 
     [Test]
@@ -296,6 +302,9 @@ type
     procedure HtmlBlock_AlignCenter_CentresTheLine(const Html, Shown: string);
 
     [Test]
+    procedure HtmlBlock_AlignCenter_CentresEveryLineOnItsOwn;
+
+    [Test]
     procedure HtmlBlock_AlignRight_EndsAtTheRightEdge;
 
     [Test]
@@ -337,6 +346,9 @@ type
     [TestCase('Unclosed', 'say <q>hi~say '#$201C'hi'#$201D, '~')]
     [TestCase('Unclosed nested', '<q>a <q>b~'#$201C'a '#$2018'b'#$2019#$201D, '~')]
     [TestCase('Unclosed inside emphasis', '*<q>a* b~'#$201C'a'#$201D' b', '~')]
+    [TestCase('Closed over a tag left open', '<q>a <b>b</q> c~'#$201C'a b'#$201D' c', '~')]
+    [TestCase('Closing tag inside emphasis', '<q>a *b</q> c*~'#$201C'a b c'#$201D, '~')]
+    [TestCase('Closing tags of other names', '<q>a</b></i> b</q>~'#$201C'a b'#$201D, '~')]
     [TestCase('Closed by an outer tag', '<b><q>a</b> b~'#$201C'a'#$201D' b', '~')]
     [TestCase('Unclosed in a heading', '# say <q>hi~say '#$201C'hi'#$201D, '~')]
     [TestCase('Unclosed in a table cell', '| a |'#10'|---|'#10'| <q>hi |~a'#13#10#$201C'hi'#$201D, '~')]
@@ -1468,6 +1480,19 @@ begin
   Assert.AreEqual(DefaultWidth / 2, (Bounds.Left + Bounds.Right) / 2, 0.5);
 end;
 
+procedure TMarkdownViewerModelTests.HtmlBlock_AlignCenter_CentresEveryLineOnItsOwn;
+begin
+  FModel.SetViewport(DefaultWidth, DefaultHeight);
+
+  FModel.Text := '<p align="center">a<br>bbbb<br>cc</p>';
+
+  for var Shown in TArray<string>.Create('a', 'bbbb', 'cc') do
+  begin
+    const Bounds = RunShowing(Shown).Bounds;
+    Assert.AreEqual(DefaultWidth / 2, (Bounds.Left + Bounds.Right) / 2, 0.5, Shown);
+  end;
+end;
+
 procedure TMarkdownViewerModelTests.HtmlBlock_AlignRight_EndsAtTheRightEdge;
 begin
   FModel.SetViewport(DefaultWidth, DefaultHeight);
@@ -2585,6 +2610,37 @@ procedure TMarkdownViewerModelTests.SelectFromTo(const AnchorX, AnchorY, ExtentX
 begin
   FModel.SetSelectionAnchor(TLayoutPointF.Create(AnchorX, AnchorY));
   FModel.SetSelectionExtent(TLayoutPointF.Create(ExtentX, ExtentY));
+end;
+
+procedure TMarkdownViewerModelTests.ImagesArrived_InsideOneUpdate_AreLaidOutOnce;
+begin
+  const Sources: TArray<string> = ['a.png', 'b.png', 'c.png'];
+  FModel.SetViewport(DefaultWidth, DefaultHeight);
+  FModel.Text := '![a](a.png) ![b](b.png) ![c](c.png)';
+  const LayoutsBefore = FModel.LayoutCount;
+
+  FModel.BeginImageUpdate;
+  for var Source in Sources do
+  begin
+    FModel.NotifyImageArrived(Source, TLayoutSizeF.Create(LoadedImageWidth, LoadedImageHeight));
+  end;
+  const LayoutsWhileCollecting = FModel.LayoutCount;
+  FModel.EndImageUpdate;
+
+  Assert.AreEqual(LayoutsBefore, LayoutsWhileCollecting);
+  Assert.AreEqual(LayoutsBefore + 1, FModel.LayoutCount);
+end;
+
+procedure TMarkdownViewerModelTests.ImageUpdate_WithoutArrivedImages_DoesNotLayOutAgain;
+begin
+  LoadImageDocument;
+  const LayoutsBefore = FModel.LayoutCount;
+
+  FModel.BeginImageUpdate;
+  FModel.NotifyImageFailed(ImageSource);
+  FModel.EndImageUpdate;
+
+  Assert.AreEqual(LayoutsBefore, FModel.LayoutCount);
 end;
 
 procedure TMarkdownViewerModelTests.LoadImageDocument;

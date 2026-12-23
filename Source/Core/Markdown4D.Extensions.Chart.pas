@@ -86,6 +86,9 @@ type
       ChartDataKey = 'data';
       ChartModelExtensionKey = 'markdown4d.chart.model';
       ChartProcessorPriority = TMarkdownPriorities.ExtensionProcessor;
+      MaxDatasetCount = 100;
+      // Labels, and values of one dataset.
+      MaxPointCount = 5000;
     procedure Setup(const Pipeline: IMarkdownPipelineBuilder);
     class function IsChartCodeBlock(const Node: IMarkdownNode): Boolean;
     class function TryParse(const Code: IMarkdownCodeBlock; out Model: IChartModel): Boolean;
@@ -195,6 +198,7 @@ type
     class procedure ReadTitleOptions(const Plugins: TJSONObject; const Model: TChartModel);
     class procedure ReadLegendOptions(const Plugins: TJSONObject; const Model: TChartModel);
     class procedure ReadScaleOptions(const Options: TJSONObject; const Model: TChartModel);
+    class function IsWithinLimits(const Data: TJSONObject; const DatasetsArray: TJSONArray): Boolean;
   public
     class function TryChartKind(const Value: string; out Kind: TChartKind): Boolean;
     class function TryParseColor(const Value: string; out Color: TLayoutColor): Boolean;
@@ -723,6 +727,37 @@ begin
   ReadScaleOptions(Options, Model);
 end;
 
+class function TChartParser.IsWithinLimits(const Data: TJSONObject; const DatasetsArray: TJSONArray): Boolean;
+begin
+  if DatasetsArray.Count > TChartExtension.MaxDatasetCount then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  const LabelsValue = Data.GetValue(LabelsKey);
+  if (LabelsValue is TJSONArray) and (TJSONArray(LabelsValue).Count > TChartExtension.MaxPointCount) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  for var Entry in DatasetsArray do
+  begin
+    if not (Entry is TJSONObject) then
+      Continue;
+
+    const Values = TJSONObject(Entry).GetValue(TChartExtension.ChartDataKey);
+    if (Values is TJSONArray) and (TJSONArray(Values).Count > TChartExtension.MaxPointCount) then
+    begin
+      Result := False;
+      Exit;
+    end;
+  end;
+
+  Result := True;
+end;
+
 class procedure TChartParser.BuildLabels(const Data: TJSONObject; const Model: TChartModel);
 begin
   const LabelsValue = Data.GetValue(LabelsKey);
@@ -815,6 +850,12 @@ begin
     end;
     const DatasetsArray = TJSONArray(DatasetsValue);
     if DatasetsArray.Count = 0 then
+    begin
+      Result := False;
+      Exit;
+    end;
+
+    if not IsWithinLimits(Data, DatasetsArray) then
     begin
       Result := False;
       Exit;

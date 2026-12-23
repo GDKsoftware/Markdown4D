@@ -833,16 +833,29 @@ end;
 procedure TNativeSvgRenderer.FillSubPaths(const SubPaths: TArray<TSvgSubPath>; const Style: TSvgStyle;
   const Matrix: TSvgMatrix);
 begin
-  var Contours: TArray<TArray<TLayoutPointF>> := nil;
-
+  // Counted first and then filled in: adding to an array one contour at a
+  // time copies it for every sub-path.
+  var ContourCount := 0;
   for var SubPath in SubPaths do
   begin
     if Length(SubPath.Points) >= 3 then
-      Contours := Contours + [Transformed(SubPath.Points, Matrix)];
+      Inc(ContourCount);
   end;
 
-  if Length(Contours) = 0 then
+  if ContourCount = 0 then
     Exit;
+
+  var Contours: TArray<TArray<TLayoutPointF>>;
+  SetLength(Contours, ContourCount);
+  var Next := 0;
+  for var SubPath in SubPaths do
+  begin
+    if Length(SubPath.Points) < 3 then
+      Continue;
+
+    Contours[Next] := Transformed(SubPath.Points, Matrix);
+    Inc(Next);
+  end;
 
   const Paint = PaintFor(Style.FillPaintId, Style.FillColor, Style.Opacity * Style.FillOpacity,
     Contours, Matrix);
@@ -855,12 +868,19 @@ procedure TNativeSvgRenderer.StrokeSubPaths(const SubPaths: TArray<TSvgSubPath>;
 begin
   const HalfWidth = Max(MinimumStrokeWidth, Style.StrokeWidth * Matrix.AverageScale) / 2;
 
-  var Contours: TArray<TArray<TLayoutPointF>> := nil;
-  for var SubPath in SubPaths do
-  begin
-    const Device = Transformed(SubPath.Points, Matrix);
-    Contours := Contours + TMarkdownPolygonRasterizer.StrokeContours(Device, SubPath.IsClosed, HalfWidth,
-      Style.RoundJoins, Style.RoundCaps);
+  const Collected = TList<TArray<TLayoutPointF>>.Create;
+  var Contours: TArray<TArray<TLayoutPointF>>;
+  try
+    for var SubPath in SubPaths do
+    begin
+      const Device = Transformed(SubPath.Points, Matrix);
+      Collected.AddRange(TMarkdownPolygonRasterizer.StrokeContours(Device, SubPath.IsClosed, HalfWidth,
+        Style.RoundJoins, Style.RoundCaps));
+    end;
+
+    Contours := Collected.ToArray;
+  finally
+    Collected.Free;
   end;
 
   if Length(Contours) = 0 then

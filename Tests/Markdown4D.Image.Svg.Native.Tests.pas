@@ -101,6 +101,10 @@ type
     [Test]
     procedure Rasterize_BlurWithAnEnormousDeviation_IsDrawn;
 
+    [TestCase('Not a number', 'NaN')]
+    [TestCase('Without end', 'INF')]
+    procedure Rasterize_CoordinateThatIsNoPlace_DrawsTheOtherShapes(const Coordinate: string);
+
     [Test]
     procedure Rasterize_Text_PutsInkOnTheBaseline;
 
@@ -151,6 +155,16 @@ begin
   Assert.AreEqual(Cardinal(Red), ColorAt(Raster, 20, 20), 'The rectangle is drawn in its own colour');
   Assert.AreEqual(0, AlphaAt(Raster, 5, 5), 'Outside the rectangle nothing is drawn');
   Assert.AreEqual(0, AlphaAt(Raster, 35, 35), 'Outside the rectangle nothing is drawn');
+end;
+
+procedure TNativeSvgRasterizerTests.Rasterize_CoordinateThatIsNoPlace_DrawsTheOtherShapes(const Coordinate: string);
+begin
+  const Raster = Rasterize(Format('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">' +
+    '<rect x="%s" y="0" width="20" height="20" fill="#00ff00"/>' +
+    '<rect x="10" y="10" width="20" height="20" fill="#ff0000"/></svg>', [Coordinate]));
+
+  Assert.AreEqual(Cardinal(Red), ColorAt(Raster, 20, 20), 'The rectangle with a place is drawn in its own colour');
+  Assert.AreEqual(0, AlphaAt(Raster, 5, 5), 'Outside that rectangle nothing is drawn');
 end;
 
 procedure TNativeSvgRasterizerTests.Rasterize_ViewBox_ScalesOntoTheDeclaredSize;

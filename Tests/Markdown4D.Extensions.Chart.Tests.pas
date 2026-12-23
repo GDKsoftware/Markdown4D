@@ -22,6 +22,8 @@ type
     class function ChartPipeline: IMarkdownPipeline;
     class function PlainPipeline: IMarkdownPipeline;
     class function ParseModel(const Markdown: string): IChartModel;
+    class function BarChartMarkdown(const LabelCount, DatasetCount, ValueCount: Integer): string;
+    class function IsChart(const Markdown: string): Boolean;
 
   public
     [SetupFixture]
@@ -62,12 +64,21 @@ type
 
     [Test]
     procedure OptIn_WithoutExtension_HtmlIsUnchanged;
+
+    [Test]
+    [TestCase('Every count at its maximum', '5000,100,5000,True')]
+    [TestCase('One label too many', '5001,1,3,False')]
+    [TestCase('One dataset too many', '3,101,3,False')]
+    [TestCase('One value too many in a dataset', '3,1,5001,False')]
+    procedure Detection_CountsAroundTheMaximum_DecideWhetherItIsAChart(const LabelCount, DatasetCount, ValueCount: Integer;
+      const ExpectedChart: Boolean);
   end;
 
 implementation
 
 uses
   System.SysUtils,
+  System.StrUtils,
   Markdown4D,
   Markdown4D.Ast.Interfaces,
   Markdown4D.Pipeline,
@@ -163,6 +174,35 @@ begin
   var Code: IMarkdownCodeBlock;
   Assert.IsTrue(TMarkdownTestPipelineHelpers.FindFirstCodeBlock(Document, Code), 'Case must expose a code block');
   Assert.IsTrue(TChartExtension.TryParse(Code, Result), 'Case must parse into a chart model');
+end;
+
+class function TChartExtensionTests.BarChartMarkdown(const LabelCount, DatasetCount, ValueCount: Integer): string;
+begin
+  const Labels = DupeString('"a",', LabelCount - 1) + '"a"';
+  const Values = DupeString('1,', ValueCount - 1) + '1';
+  const Dataset = Format('{"label":"s","data":[%s]}', [Values]);
+  const Datasets = DupeString(Dataset + ',', DatasetCount - 1) + Dataset;
+
+  Result := Format('```json'#10'{"type":"chart","data":{"type":"bar","data":{"labels":[%s],"datasets":[%s]}}}'#10'```',
+    [Labels, Datasets]);
+end;
+
+class function TChartExtensionTests.IsChart(const Markdown: string): Boolean;
+begin
+  const Document = ChartPipeline.Parse(Markdown);
+
+  var Code: IMarkdownCodeBlock;
+  Assert.IsTrue(TMarkdownTestPipelineHelpers.FindFirstCodeBlock(Document, Code), 'The markdown must expose a code block');
+
+  var Model: IChartModel;
+  Result := TChartExtension.TryParse(Code, Model);
+end;
+
+procedure TChartExtensionTests.Detection_CountsAroundTheMaximum_DecideWhetherItIsAChart(const LabelCount, DatasetCount, ValueCount: Integer; const ExpectedChart: Boolean);
+begin
+  const Markdown = BarChartMarkdown(LabelCount, DatasetCount, ValueCount);
+
+  Assert.AreEqual(ExpectedChart, IsChart(Markdown));
 end;
 
 procedure TChartExtensionTests.Model_HorizontalBar_SetsHorizontalFlag;

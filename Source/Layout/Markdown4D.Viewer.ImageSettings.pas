@@ -28,6 +28,7 @@ type
       FMaxBytes: Integer;
       FRestrictToDocumentFolder: Boolean;
       FAllowNetworkPaths: Boolean;
+      FLoadFilesInBackground: Boolean;
 
   public
     constructor Create;
@@ -54,6 +55,13 @@ type
     // so this is off unless the application turns it on. A path inside the
     // folder of the loaded document or inside BaseUrl loads either way.
     property AllowNetworkPaths: Boolean read FAllowNetworkPaths write FAllowNetworkPaths default False;
+    // Whether an image file on this machine is read away from the main thread
+    // and arrives later, the way a downloaded image does. Off, the file is
+    // read while the text is set, so the layout knows its size at once. On, a
+    // slow drive does not hold up the application, and the viewer's
+    // PendingImageCount and OnImagesLoaded tell when every image is in. A
+    // file on another machine is read that way whatever this says.
+    property LoadFilesInBackground: Boolean read FLoadFilesInBackground write FLoadFilesInBackground default False;
   end;
 
 implementation
@@ -80,6 +88,7 @@ begin
   FMaxBytes := Other.FMaxBytes;
   FRestrictToDocumentFolder := Other.FRestrictToDocumentFolder;
   FAllowNetworkPaths := Other.FAllowNetworkPaths;
+  FLoadFilesInBackground := Other.FLoadFilesInBackground;
 end;
 
 end.

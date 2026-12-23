@@ -312,6 +312,14 @@ type
       FImageSizes: IMarkdownImageSizeProvider;
       FContentRight: Single;
       FHtmlOpenings: TList<TInlineHtmlOpening>;
+      FOpenQuoteCount: Integer;
+      // How many openings each name has at each frame depth, so a closing
+      // tag that closes nothing is known without a search.
+      FHtmlOpeningCounts: TDictionary<string, Integer>;
+    class function OpeningKey(const Name: string; const FrameDepth: Integer): string; static;
+    procedure PushHtmlOpening(const Opening: TInlineHtmlOpening);
+    procedure RemoveHtmlOpening(const Index: Integer);
+    procedure ClearHtmlOpenings;
     procedure HandleInlineHtml(const Atoms: TList<TInlineAtom>; const Frames: TList<TInlineFrame>;
       const Child: IMarkdownNode);
     procedure AppendOpeningQuotationMark(const Atoms: TList<TInlineAtom>; const Style: TInlineStyle;
@@ -358,8 +366,18 @@ type
   private
     const
       LineEpsilon = 0.01;
-    class function MaxRightOnLine(const Items: TList<IDisplayItem>; const FirstIndex, LastIndex: Integer;
-                                  const Reference: TLayoutRectF): Single; static;
+    type
+      // The bounds of the items to align, with for every item the lowest
+      // bottom up to it and the highest top from it on, so that a search for
+      // the items on one line stops where no further item can reach that line.
+      TLineBounds = record
+        Bounds: TArray<TLayoutRectF>;
+        LowestBottomUpTo: TArray<Single>;
+        HighestTopFrom: TArray<Single>;
+        class function Create(const Items: TList<IDisplayItem>; const FirstIndex, LastIndex: Integer): TLineBounds; static;
+        function IsOnLineOf(const Index: Integer; const Reference: TLayoutRectF): Boolean;
+        function MaxRightOnLine(const Index: Integer): Single;
+      end;
 
   public
     class procedure AlignLines(const Items: TList<IDisplayItem>; const FirstIndex, LastIndex: Integer;
@@ -2106,15 +2124,14 @@ begin
   var Deltas: TArray<Single>;
   SetLength(Deltas, LastIndex - FirstIndex + 1);
 
-  for var Index := FirstIndex to LastIndex do
+  const Lines = TLineBounds.Create(Items, FirstIndex, LastIndex);
+  for var Index := 0 to High(Deltas) do
   begin
-    const LineRight = MaxRightOnLine(Items, FirstIndex, LastIndex, Items[Index].Bounds);
-
-    var Delta := RightEdge - LineRight;
+    var Delta := RightEdge - Lines.MaxRightOnLine(Index);
     if IsCentered then
       Delta := Delta / 2;
 
-    Deltas[Index - FirstIndex] := Delta;
+    Deltas[Index] := Delta;
   end;
 
   for var Index := FirstIndex to LastIndex do
@@ -2126,18 +2143,58 @@ begin
   end;
 end;
 
-class function TLayoutLineAlignment.MaxRightOnLine(const Items: TList<IDisplayItem>; const FirstIndex,
-                                                   LastIndex: Integer; const Reference: TLayoutRectF): Single;
+class function TLayoutLineAlignment.TLineBounds.Create(const Items: TList<IDisplayItem>; const FirstIndex, LastIndex: Integer): TLineBounds;
+begin
+  const Count = LastIndex - FirstIndex + 1;
+  SetLength(Result.Bounds, Count);
+  SetLength(Result.LowestBottomUpTo, Count);
+  SetLength(Result.HighestTopFrom, Count);
+
+  for var Index := 0 to Count - 1 do
+  begin
+    Result.Bounds[Index] := Items[FirstIndex + Index].Bounds;
+
+    Result.LowestBottomUpTo[Index] := Result.Bounds[Index].Bottom;
+    if Index > 0 then
+      Result.LowestBottomUpTo[Index] := Max(Result.LowestBottomUpTo[Index], Result.LowestBottomUpTo[Index - 1]);
+  end;
+
+  for var Index := Count - 1 downto 0 do
+  begin
+    Result.HighestTopFrom[Index] := Result.Bounds[Index].Top;
+    if Index < Count - 1 then
+      Result.HighestTopFrom[Index] := Min(Result.HighestTopFrom[Index], Result.HighestTopFrom[Index + 1]);
+  end;
+end;
+
+function TLayoutLineAlignment.TLineBounds.IsOnLineOf(const Index: Integer; const Reference: TLayoutRectF): Boolean;
+begin
+  const Candidate = Bounds[Index];
+  Result := (Candidate.Top < Reference.Bottom - LineEpsilon) and (Candidate.Bottom > Reference.Top + LineEpsilon);
+end;
+
+// The right edge of the line an item stands on: the furthest right of every
+// item that overlaps it vertically. Items come in the order they were laid
+// out, so those of one line stand close together.
+function TLayoutLineAlignment.TLineBounds.MaxRightOnLine(const Index: Integer): Single;
 begin
   Result := 0;
+  const Reference = Bounds[Index];
 
-  for var Index := FirstIndex to LastIndex do
+  var Before := Index;
+  while (Before >= 0) and (LowestBottomUpTo[Before] > Reference.Top + LineEpsilon) do
   begin
-    const Candidate = Items[Index].Bounds;
-    const OnSameLine = (Candidate.Top < Reference.Bottom - LineEpsilon) and
-      (Candidate.Bottom > Reference.Top + LineEpsilon);
-    if OnSameLine then
-      Result := Max(Result, Candidate.Right);
+    if IsOnLineOf(Before, Reference) then
+      Result := Max(Result, Bounds[Before].Right);
+    Dec(Before);
+  end;
+
+  var After := Index + 1;
+  while (After <= High(Bounds)) and (HighestTopFrom[After] < Reference.Bottom - LineEpsilon) do
+  begin
+    if IsOnLineOf(After, Reference) then
+      Result := Max(Result, Bounds[After].Right);
+    Inc(After);
   end;
 end;
 
@@ -2182,10 +2239,12 @@ begin
   FImageSizes := ImageSizes;
   FContentRight := ContentRight;
   FHtmlOpenings := TList<TInlineHtmlOpening>.Create;
+  FHtmlOpeningCounts := TDictionary<string, Integer>.Create;
 end;
 
 destructor TInlineAtomCollector.Destroy;
 begin
+  FHtmlOpeningCounts.Free;
   FHtmlOpenings.Free;
 
   inherited Destroy;
@@ -2198,7 +2257,7 @@ begin
   try
     const Frames = TList<TInlineFrame>.Create;
     try
-      FHtmlOpenings.Clear;
+      ClearHtmlOpenings;
       var RootStyle := Default(TInlineStyle);
       RootStyle.Font := BaseFont;
       RootStyle.Color := BaseColor;
@@ -2491,14 +2550,48 @@ end;
 // which is where the marks stop changing.
 function TInlineAtomCollector.QuoteDepth: Integer;
 begin
-  var OpenQuotes := 0;
-  for var Opening in FHtmlOpenings do
-  begin
-    if Opening.IsQuote then
-      Inc(OpenQuotes);
-  end;
+  Result := Min(FOpenQuoteCount, High(OpeningQuotationMarks));
+end;
 
-  Result := Min(OpenQuotes, High(OpeningQuotationMarks));
+class function TInlineAtomCollector.OpeningKey(const Name: string; const FrameDepth: Integer): string;
+begin
+  Result := Format('%d %s', [FrameDepth, Name]);
+end;
+
+procedure TInlineAtomCollector.PushHtmlOpening(const Opening: TInlineHtmlOpening);
+begin
+  FHtmlOpenings.Add(Opening);
+
+  if Opening.IsQuote then
+    Inc(FOpenQuoteCount);
+
+  const Key = OpeningKey(Opening.Name, Opening.FrameDepth);
+  var Count := 0;
+  FHtmlOpeningCounts.TryGetValue(Key, Count);
+  FHtmlOpeningCounts.AddOrSetValue(Key, Count + 1);
+end;
+
+procedure TInlineAtomCollector.RemoveHtmlOpening(const Index: Integer);
+begin
+  const Opening = FHtmlOpenings[Index];
+  FHtmlOpenings.Delete(Index);
+
+  if Opening.IsQuote then
+    Dec(FOpenQuoteCount);
+
+  const Key = OpeningKey(Opening.Name, Opening.FrameDepth);
+  const Remaining = FHtmlOpeningCounts[Key] - 1;
+  if Remaining = 0 then
+    FHtmlOpeningCounts.Remove(Key)
+  else
+    FHtmlOpeningCounts[Key] := Remaining;
+end;
+
+procedure TInlineAtomCollector.ClearHtmlOpenings;
+begin
+  FHtmlOpenings.Clear;
+  FHtmlOpeningCounts.Clear;
+  FOpenQuoteCount := 0;
 end;
 
 procedure TInlineAtomCollector.OpenHtmlStyle(const Frames: TList<TInlineFrame>; const Tag: TInlineHtmlTag);
@@ -2511,7 +2604,7 @@ begin
   Opening.Effect := Tag.Effect;
   Opening.FrameDepth := Depth;
   Opening.Saved := Frame.Style;
-  FHtmlOpenings.Add(Opening);
+  PushHtmlOpening(Opening);
 
   Frame.Style := StyledBy(Tag, Frame.Style);
   Frames[Depth - 1] := Frame;
@@ -2524,6 +2617,8 @@ procedure TInlineAtomCollector.CloseHtmlStyle(const Atoms: TList<TInlineAtom>; c
   const Child: IMarkdownNode; const Name: string);
 begin
   const Depth = Frames.Count;
+  if not FHtmlOpeningCounts.ContainsKey(OpeningKey(Name, Depth)) then
+    Exit;
 
   for var Index := FHtmlOpenings.Count - 1 downto 0 do
   begin
@@ -2533,7 +2628,7 @@ begin
       Continue;
 
     CloseHtmlOpeningsFrom(Atoms, Index + 1);
-    FHtmlOpenings.Delete(Index);
+    RemoveHtmlOpening(Index);
 
     var Frame := Frames[Depth - 1];
     Frame.Style := Opening.Saved;
@@ -2566,7 +2661,7 @@ begin
   while FHtmlOpenings.Count > Index do
   begin
     const Opening = FHtmlOpenings.Last;
-    FHtmlOpenings.Delete(FHtmlOpenings.Count - 1);
+    RemoveHtmlOpening(FHtmlOpenings.Count - 1);
 
     if Opening.IsQuote then
       AppendImpliedClosingQuotationMark(Atoms, Opening.Saved);

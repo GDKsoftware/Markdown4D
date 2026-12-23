@@ -80,7 +80,8 @@ type
     function CompletedLength: Integer;
     function TryFindFreezeBoundary(const CompleteText: string; out Boundary: Integer; out ChildOffsets: TArray<Integer>): Boolean;
     procedure FreezeUpTo(const Boundary: Integer; const ChildOffsets: TArray<Integer>);
-    function InsertFrozenSegments(const InsertIndex: Integer; const Source: string; const ChildOffsets: TArray<Integer>): Integer;
+    function BuildFrozenSegments(const InsertIndex: Integer; const Source: string; const ChildOffsets: TArray<Integer>): TObjectList<TFrozenSegment>;
+    function InsertFrozenSegments(const InsertIndex: Integer; const Built: TObjectList<TFrozenSegment>): Integer;
     function CreateFrozenSegment(const Source: string; const StartsDocument: Boolean): TFrozenSegment;
     function TotalSourceLength: Integer;
     procedure ValidateRange(const StartIndex, Count, TotalLength: Integer);
@@ -266,7 +267,12 @@ begin
   const CountBefore = FFrozenReferences.Count;
   const FrozenSource = Copy(FTail, 1, Boundary - 1);
 
-  InsertFrozenSegments(FSegments.Count, FrozenSource, ChildOffsets);
+  const Built = BuildFrozenSegments(FSegments.Count, FrozenSource, ChildOffsets);
+  try
+    InsertFrozenSegments(FSegments.Count, Built);
+  finally
+    Built.Free;
+  end;
   FTail := Copy(FTail, Boundary, MaxInt);
 
   const HasNewDefinitions = (FFrozenReferences.Count <> CountBefore);
@@ -274,33 +280,45 @@ begin
     Inc(FFrozenVersion);
 end;
 
-function TStreamingIncrementalParser.InsertFrozenSegments(const InsertIndex: Integer; const Source: string; const ChildOffsets: TArray<Integer>): Integer;
+// Reads the segments into a list of their own, so that a parse that fails
+// halfway leaves the segments and the tail as they were. The definitions the
+// finished groups added are taken back from the segments that are still there.
+function TStreamingIncrementalParser.BuildFrozenSegments(const InsertIndex: Integer; const Source: string; const ChildOffsets: TArray<Integer>): TObjectList<TFrozenSegment>;
 begin
-  Result := 0;
+  Result := TObjectList<TFrozenSegment>.Create(True);
   if Source = '' then
     Exit;
 
-  var GroupStart := 1;
-  for var Offset in ChildOffsets do
-  begin
-    const CompletesGroup = (Offset > GroupStart) and ((Offset - GroupStart) >= SegmentTargetLength);
-    if not CompletesGroup then
-      Continue;
+  try
+    var GroupStart := 1;
+    for var Offset in ChildOffsets do
+    begin
+      const CompletesGroup = (Offset > GroupStart) and ((Offset - GroupStart) >= SegmentTargetLength);
+      if not CompletesGroup then
+        Continue;
 
-    const GroupIndex = InsertIndex + Result;
-    const GroupStartsDocument = (GroupIndex = 0);
-    const Group = CreateFrozenSegment(Copy(Source, GroupStart, Offset - GroupStart), GroupStartsDocument);
-    FSegments.Insert(GroupIndex, Group);
-    Inc(Result);
-    GroupStart := Offset;
+      const GroupStartsDocument = (InsertIndex + Result.Count = 0);
+      Result.Add(CreateFrozenSegment(Copy(Source, GroupStart, Offset - GroupStart), GroupStartsDocument));
+      GroupStart := Offset;
+    end;
+
+    const LastGroupStartsDocument = (InsertIndex + Result.Count = 0);
+    Result.Add(CreateFrozenSegment(Copy(Source, GroupStart, Length(Source) - GroupStart + 1), LastGroupStartsDocument));
+  except
+    Result.Free;
+    RebuildFrozenReferences(FSegments.Count);
+    raise;
   end;
+end;
 
-  const LastGroupIndex = InsertIndex + Result;
-  const LastGroupStartsDocument = (LastGroupIndex = 0);
-  const LastGroup = CreateFrozenSegment(Copy(Source, GroupStart, Length(Source) - GroupStart + 1),
-                                        LastGroupStartsDocument);
-  FSegments.Insert(LastGroupIndex, LastGroup);
-  Inc(Result);
+function TStreamingIncrementalParser.InsertFrozenSegments(const InsertIndex: Integer; const Built: TObjectList<TFrozenSegment>): Integer;
+begin
+  Result := Built.Count;
+
+  for var Index := 0 to Result - 1 do
+  begin
+    FSegments.Insert(InsertIndex + Index, Built.ExtractAt(0));
+  end;
 end;
 
 function TStreamingIncrementalParser.CreateFrozenSegment(const Source: string;
@@ -477,13 +495,18 @@ begin
     Exit;
   end;
 
-  FSegments.DeleteRange(WindowFirst, CurrentRetained - WindowFirst);
   RebuildFrozenReferences(WindowFirst);
+  const Built = BuildFrozenSegments(WindowFirst, CurrentWindow, ChildOffsets);
+  try
+    FSegments.DeleteRange(WindowFirst, CurrentRetained - WindowFirst);
 
-  const InsertedCount = InsertFrozenSegments(WindowFirst, CurrentWindow, ChildOffsets);
-  for var Index := WindowFirst + InsertedCount to FSegments.Count - 1 do
-  begin
-    FSegments[Index].Definitions.CopyTo(FFrozenReferences);
+    const InsertedCount = InsertFrozenSegments(WindowFirst, Built);
+    for var Index := WindowFirst + InsertedCount to FSegments.Count - 1 do
+    begin
+      FSegments[Index].Definitions.CopyTo(FFrozenReferences);
+    end;
+  finally
+    Built.Free;
   end;
 end;
 

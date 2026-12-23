@@ -116,10 +116,19 @@ type
   // text up to the next tag, or the raw content of an element such as <pre>.
   THtmlTagReader = class
   strict private
+    const
+      HeadingOpenerPattern = '<h[1-6][\s>]';
     var
       FSource: string;
       FLowered: string;
       FPosition: Integer;
+      FClosingTag: string;
+      FClosingSearchedFrom: Integer;
+      FClosingPosition: Integer;
+      FHeadings: TArray<Integer>;
+      FHasHeadings: Boolean;
+    procedure FindHeadings;
+    function FirstHeadingFrom(const Position: Integer): Integer;
 
   public
     class function DecodeEntities(const Value: string): string; static;
@@ -131,7 +140,10 @@ type
     function ReadText: string;
     function ReadRawUntil(const ClosingTag: string): string;
     procedure SkipTo(const ClosingTag: string);
-    function LoweredUntil(const ClosingTag: string): string;
+    function ClosingPosition(const ClosingTag: string): Integer;
+    function HeadingCountUntil(const Limit: Integer): Integer;
+    function IsAtHeading: Boolean;
+    function LoweredUntil(const Limit: Integer): string;
     property Position: Integer read FPosition;
   end;
 
@@ -175,6 +187,9 @@ type
       // A stack, but held as a list because closing a tag has to search it from
       // the top down and TStack enumerates the other way round.
       FOpen: TList<TOpenTag>;
+      // How many open tags carry each name, so a closing tag that closes
+      // nothing is known without a search.
+      FOpenCounts: TDictionary<string, Integer>;
       FListMarkers: TStack<string>;
       FQuoteDepth: Integer;
       FAtLineStart: Boolean;
@@ -186,6 +201,8 @@ type
     class function NormalizeWhitespace(const Value: string): string; static;
     class function FormatDestination(const Value: string): string; static;
     function LinePrefix: string;
+    procedure PushOpen(const Tag: TOpenTag);
+    function PopOpen: TOpenTag;
     procedure Write(const Value: string);
     procedure WriteOpener(const Value: string);
     procedure StartLine;
@@ -459,15 +476,71 @@ end;
 
 // The lower-cased source from here up to the closing tag, or to the end
 // without one, leaving the position where it is.
-function THtmlTagReader.LoweredUntil(const ClosingTag: string): string;
+// Where the closing tag that follows starts, or the end of the text when
+// there is none. The answer is kept: every position between the one asked
+// about and the closing tag found has the same answer, so a text full of
+// tags that are never closed is searched once.
+function THtmlTagReader.ClosingPosition(const ClosingTag: string): Integer;
 begin
-  const Closing = '</' + ClosingTag;
-  var ContentEnd := PosEx(Closing, FLowered, FPosition);
-  const IsClosed = (ContentEnd > 0);
-  if not IsClosed then
-    ContentEnd := Length(FLowered) + 1;
+  const IsKnown = ((FClosingTag = ClosingTag) and (FPosition >= FClosingSearchedFrom) and (FPosition <= FClosingPosition));
+  if IsKnown then
+  begin
+    Result := FClosingPosition;
+    Exit;
+  end;
 
-  Result := Copy(FLowered, FPosition, ContentEnd - FPosition);
+  Result := PosEx('</' + ClosingTag, FLowered, FPosition);
+  const IsClosed = (Result > 0);
+  if not IsClosed then
+    Result := Length(FLowered) + 1;
+
+  FClosingTag := ClosingTag;
+  FClosingSearchedFrom := FPosition;
+  FClosingPosition := Result;
+end;
+
+procedure THtmlTagReader.FindHeadings;
+begin
+  if FHasHeadings then
+    Exit;
+
+  const Matches = TRegEx.Matches(FLowered, HeadingOpenerPattern);
+  SetLength(FHeadings, Matches.Count);
+  for var Index := 0 to Matches.Count - 1 do
+  begin
+    FHeadings[Index] := Matches[Index].Index;
+  end;
+  FHasHeadings := True;
+end;
+
+function THtmlTagReader.FirstHeadingFrom(const Position: Integer): Integer;
+begin
+  FindHeadings;
+  TArray.BinarySearch<Integer>(FHeadings, Position, Result);
+end;
+
+// How many headings open between the position and Limit.
+function THtmlTagReader.HeadingCountUntil(const Limit: Integer): Integer;
+begin
+  Result := FirstHeadingFrom(Limit) - FirstHeadingFrom(FPosition);
+end;
+
+// Whether a heading opens here, after blanks at most.
+function THtmlTagReader.IsAtHeading: Boolean;
+begin
+  var Start := FPosition;
+  while (Start <= Length(FLowered)) and (FLowered[Start] <= ' ') do
+  begin
+    Inc(Start);
+  end;
+
+  const Next = FirstHeadingFrom(Start);
+  Result := ((Next < Length(FHeadings)) and (FHeadings[Next] = Start));
+end;
+
+function THtmlTagReader.LoweredUntil(const Limit: Integer): string;
+begin
+  Result := Copy(FLowered, FPosition, Limit - FPosition);
 end;
 
 { THtmlTargetFinder }
@@ -559,13 +632,36 @@ begin
   FReader := THtmlTagReader.Create(Html);
   FOutput := TStringBuilder.Create;
   FOpen := TList<TOpenTag>.Create;
+  FOpenCounts := TDictionary<string, Integer>.Create;
   FListMarkers := TStack<string>.Create;
   FAtLineStart := True;
+end;
+
+procedure TSubsetConverter.PushOpen(const Tag: TOpenTag);
+begin
+  FOpen.Add(Tag);
+
+  var Count := 0;
+  FOpenCounts.TryGetValue(Tag.Name, Count);
+  FOpenCounts.AddOrSetValue(Tag.Name, Count + 1);
+end;
+
+function TSubsetConverter.PopOpen: TOpenTag;
+begin
+  Result := FOpen.Last;
+  FOpen.Delete(FOpen.Count - 1);
+
+  const Remaining = FOpenCounts[Result.Name] - 1;
+  if Remaining = 0 then
+    FOpenCounts.Remove(Result.Name)
+  else
+    FOpenCounts[Result.Name] := Remaining;
 end;
 
 destructor TSubsetConverter.Destroy;
 begin
   FListMarkers.Free;
+  FOpenCounts.Free;
   FOpen.Free;
   FOutput.Free;
   FReader.Free;
@@ -832,13 +928,21 @@ end;
 
 // A summary that is exactly one heading shows as that heading, as GitHub sets
 // it next to the triangle, instead of as bold text around a heading block.
+// Only a summary that starts with its one heading is read in full, so many
+// summaries in front of the same heading or closing tag cost no more than
+// their own length.
 function TSubsetConverter.IsHeadingSummary: Boolean;
 begin
-  const Content = FReader.LoweredUntil('summary');
-  const Inner = Content.Trim;
-  const IsOneHeading = TRegEx.IsMatch(Inner, '^<h([1-6])[\s>].*</h\1\s*>$', [roSingleLine]);
-  const HeadingTags = TRegEx.Matches(Inner, '<h[1-6][\s>]');
-  Result := (IsOneHeading and (HeadingTags.Count = 1));
+  const ContentEnd = FReader.ClosingPosition('summary');
+  const StartsWithItsOnlyHeading = ((FReader.HeadingCountUntil(ContentEnd) = 1) and FReader.IsAtHeading);
+  if not StartsWithItsOnlyHeading then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  const Inner = FReader.LoweredUntil(ContentEnd).Trim;
+  Result := TRegEx.IsMatch(Inner, '^<h([1-6])[\s>].*</h\1\s*>$', [roSingleLine]);
 end;
 
 procedure TSubsetConverter.HandleOpenTag(const Tag: TParsedTag);
@@ -881,7 +985,7 @@ begin
     TTagKind.ListItem:
       begin
         HandleListItem;
-        FOpen.Add(TOpenTag.Create(Tag.Name, Info.Kind, ''));
+        PushOpen(TOpenTag.Create(Tag.Name, Info.Kind, ''));
         Exit;
       end;
 
@@ -890,7 +994,7 @@ begin
       begin
         StartBlock;
         FListMarkers.Push(IfThen(Info.Kind = TTagKind.OrderedList, '1. ', '- '));
-        FOpen.Add(TOpenTag.Create(Tag.Name, Info.Kind, ''));
+        PushOpen(TOpenTag.Create(Tag.Name, Info.Kind, ''));
         Exit;
       end;
 
@@ -898,7 +1002,7 @@ begin
       begin
         StartBlock;
         Inc(FQuoteDepth);
-        FOpen.Add(TOpenTag.Create(Tag.Name, Info.Kind, ''));
+        PushOpen(TOpenTag.Create(Tag.Name, Info.Kind, ''));
         Exit;
       end;
 
@@ -907,7 +1011,7 @@ begin
         if IsHeadingSummary then
         begin
           StartBlock;
-          FOpen.Add(TOpenTag.Create(Tag.Name, Info.Kind, ''));
+          PushOpen(TOpenTag.Create(Tag.Name, Info.Kind, ''));
           Exit;
         end;
       end;
@@ -950,17 +1054,20 @@ begin
     if Destination.Trim <> '' then
     begin
       WriteOpener('[');
-      FOpen.Add(TOpenTag.Create(Tag.Name, Info.Kind, Format('](%s)', [FormatDestination(Destination)])));
+      PushOpen(TOpenTag.Create(Tag.Name, Info.Kind, Format('](%s)', [FormatDestination(Destination)])));
       Exit;
     end;
   end;
 
   if not Tag.IsSelfClosing then
-    FOpen.Add(TOpenTag.Create(Tag.Name, Info.Kind, Info.Closer));
+    PushOpen(TOpenTag.Create(Tag.Name, Info.Kind, Info.Closer));
 end;
 
 procedure TSubsetConverter.HandleCloseTag(const Name: string);
 begin
+  if not FOpenCounts.ContainsKey(Name) then
+    Exit;
+
   // Unwind to the nearest matching tag, so unbalanced markup cannot leave the
   // stack stuck on something that never closes.
   var Match := -1;
@@ -978,8 +1085,7 @@ begin
 
   while FOpen.Count > Match do
   begin
-    const Open = FOpen.Last;
-    FOpen.Delete(FOpen.Count - 1);
+    const Open = PopOpen;
 
     if Open.Closer <> '' then
       Write(Open.Closer);
@@ -1061,8 +1167,7 @@ begin
   // Close whatever the document left open.
   while FOpen.Count > 0 do
   begin
-    const Open = FOpen.Last;
-    FOpen.Delete(FOpen.Count - 1);
+    const Open = PopOpen;
 
     if Open.Closer <> '' then
       Write(Open.Closer);

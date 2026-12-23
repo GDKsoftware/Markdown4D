@@ -1505,7 +1505,7 @@ begin
     SetLength(Polygon, PointCount);
     for var Index := 0 to PointCount - 1 do
     begin
-      const Ratio = Max(0, Dataset.Values[Index]) / MaxValue;
+      const Ratio = EnsureRange(Dataset.Values[Index] / MaxValue, 0, 1);
       Polygon[Index] := TLayoutPointF.Create(CenterX + Radius * Ratio * Cos(Angles[Index]),
         CenterY + Radius * Ratio * Sin(Angles[Index]));
     end;

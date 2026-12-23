@@ -148,6 +148,7 @@ contains
   Markdown4D.Image.Svg in '..\Source\Layout\Markdown4D.Image.Svg.pas',
   Markdown4D.Theme in '..\Source\Layout\Markdown4D.Theme.pas',
   Markdown4D.Viewer.ImageDownloader in '..\Source\Layout\Markdown4D.Viewer.ImageDownloader.pas',
+  Markdown4D.Viewer.ImageFileRead in '..\Source\Layout\Markdown4D.Viewer.ImageFileRead.pas',
   Markdown4D.Viewer.ImageSettings in '..\Source\Layout\Markdown4D.Viewer.ImageSettings.pas',
   Markdown4D.Viewer.Lifetime in '..\Source\Layout\Markdown4D.Viewer.Lifetime.pas',
   Markdown4D.Viewer.ContextMenu in '..\Source\Layout\Markdown4D.Viewer.ContextMenu.pas',

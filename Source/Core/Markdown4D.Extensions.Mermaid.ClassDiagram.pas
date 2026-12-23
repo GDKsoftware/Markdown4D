@@ -127,8 +127,8 @@ type
     destructor Destroy; override;
     function TryEnsureClass(const Id: string; out Index: Integer): Boolean;
     function ClassAt(const Index: Integer): TMermaidClass;
-    procedure AddRelation(const Source, Target: TMermaidRelationEndpoint; const Line: TMermaidRelationLine;
-      const Caption: string);
+    function TryAddRelation(const Source, Target: TMermaidRelationEndpoint; const Line: TMermaidRelationLine;
+      const Caption: string): Boolean;
     property Direction: TMermaidDirection read FDirection write FDirection;
   end;
 
@@ -447,10 +447,18 @@ begin
   Result := FClasses[Index] as TMermaidClass;
 end;
 
-procedure TMermaidClassDiagram.AddRelation(const Source, Target: TMermaidRelationEndpoint;
-  const Line: TMermaidRelationLine; const Caption: string);
+function TMermaidClassDiagram.TryAddRelation(const Source, Target: TMermaidRelationEndpoint;
+  const Line: TMermaidRelationLine; const Caption: string): Boolean;
 begin
+  if FRelations.Count >= TMermaidExtension.MaxEdgeCount then
+  begin
+    Result := False;
+    Exit;
+  end;
+
   FRelations.Add(TMermaidClassRelation.Create(Source, Target, Line, Caption));
+
+  Result := True;
 end;
 
 class function TMermaidClassDiagramParser.TryParse(const Lines: TArray<string>; const StartLine: Integer;
@@ -745,9 +753,7 @@ begin
 
   const Source = TMermaidRelationEndpoint.Create(SourceIndex, SourceEnd, SourceCardinality);
   const Target = TMermaidRelationEndpoint.Create(TargetIndex, TargetEnd, TargetCardinality);
-  FDiagram.AddRelation(Source, Target, RelationLine, Caption);
-
-  Result := True;
+  Result := FDiagram.TryAddRelation(Source, Target, RelationLine, Caption);
 end;
 
 // A member reads "[visibility]signature[ return type][classifier]". A method

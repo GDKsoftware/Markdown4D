@@ -40,6 +40,11 @@ type
     procedure Model_ResolvesFlowchartNodesAndEdges;
 
     [Test]
+    [TestCase('Edges at the maximum', '2000,True')]
+    [TestCase('One edge too many', '2001,False')]
+    procedure Detection_FlowchartEdgesAroundTheMaximum_DecideWhetherItIsADiagram(const EdgeCount: Integer; const ExpectedDiagram: Boolean);
+
+    [Test]
     procedure Model_ResolvesSequenceParticipants;
 
     [Test]
@@ -65,6 +70,7 @@ implementation
 
 uses
   System.SysUtils,
+  System.StrUtils,
   Markdown4D,
   Markdown4D.Ast.Interfaces,
   Markdown4D.Pipeline,
@@ -150,6 +156,19 @@ begin
   Assert.AreEqual(Ord(TMermaidDiagramKind.Flowchart), Ord(Model.DiagramKind));
   Assert.AreEqual(3, Model.NodeCount);
   Assert.AreEqual(2, Model.EdgeCount);
+end;
+
+procedure TMermaidExtensionTests.Detection_FlowchartEdgesAroundTheMaximum_DecideWhetherItIsADiagram(const EdgeCount: Integer;
+  const ExpectedDiagram: Boolean);
+begin
+  const Markdown = '```mermaid'#10'flowchart TD' + DupeString(#10'  A --> B', EdgeCount) + #10'```';
+  const Document = MermaidPipeline.Parse(Markdown);
+
+  var Code: IMarkdownCodeBlock;
+  Assert.IsTrue(TMarkdownTestPipelineHelpers.FindFirstCodeBlock(Document, Code));
+
+  var Model: IMermaidModel;
+  Assert.AreEqual(ExpectedDiagram, TMermaidExtension.TryParse(Code, Model));
 end;
 
 procedure TMermaidExtensionTests.Model_ResolvesSequenceParticipants;
