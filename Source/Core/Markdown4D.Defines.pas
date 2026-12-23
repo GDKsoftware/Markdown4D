@@ -40,6 +40,12 @@ const
   MaxHeadingLevel = 6;
   MinFenceLength = 3;
 
+  // How deep block quotes and list items may nest, and how deep emphasis,
+  // links and images may nest inside one block. Markers past that depth stay
+  // text, so code that walks a document recursively meets a tree of bounded
+  // depth whatever the input was.
+  MaxNestingDepth = 100;
+
   // Autolink and URL prefixes
   HttpSchemePrefix = 'http://';
   HttpsSchemePrefix = 'https://';

@@ -46,6 +46,7 @@ type
     FHtmlKind: THtmlBlockKind;
     FListData: TListData;
     FTableAlignments: TArray<TMarkdownTableColumnAlignment>;
+    FAutocompletedTableCells: Integer;
     FLastLineBlank: Boolean;
     FEndsWithBlankLine: Boolean;
     FHadStrippedReferences: Boolean;
@@ -82,6 +83,8 @@ type
     property HtmlKind: THtmlBlockKind read FHtmlKind write FHtmlKind;
     property ListData: TListData read FListData write FListData;
     property TableAlignments: TArray<TMarkdownTableColumnAlignment> read FTableAlignments write FTableAlignments;
+    // How many empty cells the rows of this table were filled out with so far.
+    property AutocompletedTableCells: Integer read FAutocompletedTableCells write FAutocompletedTableCells;
     property LastLineBlank: Boolean read FLastLineBlank write SetLastLineBlank;
     // Whether this block, or the innermost list level underneath it, ended on a
     // blank line. Held as a value rather than answered by walking down the

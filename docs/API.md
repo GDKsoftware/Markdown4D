@@ -70,6 +70,13 @@ link or image destination using `javascript:`, `vbscript:`, `file:` or a
 non-image `data:` scheme is emptied. Use it for any document the application did
 not produce itself.
 
+The parser bounds what one document can ask for. Block quotes and list items
+nest `MaxNestingDepth` (100, unit `Markdown4D.Defines`) deep, and so do
+emphasis, links and images inside one block; markers past that depth stay
+text. A GFM table row shorter than its header is filled out with empty cells,
+up to 524,288 such cells per table, after which that table ends and the
+remaining rows are ordinary text.
+
 `ToHtml(Document)` renders a document you parsed or built in code the same safe
 way, with the GFM renderer hooks, so task list checkboxes and strikethrough are
 written as well. `TMarkdownHtmlRenderer.RenderDocument(Document)` (unit
@@ -977,7 +984,8 @@ Unit `Markdown4D.Viewer.ImageSettings`, republished by both viewer units.
 | `BaseUrl` | `''` | Resolves relative image destinations |
 | `AllowRemote` | `True` | Whether `http(s)` destinations may be fetched at all |
 | `MaxBytes` | 8 MB | Upper bound on one downloaded image; `0` removes the bound |
-| `RestrictToDocumentFolder` | `False` | Keeps a relative path inside the document's own folder |
+| `RestrictToDocumentFolder` | `False` | Keeps every image path inside the document's own folder, or inside `BaseUrl` when the text did not come from a file |
+| `AllowNetworkPaths` | `False` | Whether a path may name another machine or a device, such as `\\server\share\logo.png` |
 
 Opening a document fetches every remote image it names, which tells those hosts
 that the document was read. An application showing documents it did not write
@@ -991,6 +999,21 @@ begin
   Allow := Url.StartsWith('https://cdn.example.com/', True);
 end;
 ```
+
+A destination without a scheme is a file path. Windows connects to another
+machine as the signed-in user as soon as a path on it is looked at, so a path
+that names one (`\\server\share\...`, `//server/share/...`, or one of the
+`\\?\` and `\\.\` forms) is not opened unless `AllowNetworkPaths` is set.
+The folder of a document loaded from a share, and a `BaseUrl` on a share, stay
+readable either way: the application named those itself.
+
+With `RestrictToDocumentFolder` set, a path is compared after `..`, doubled
+separators and forward slashes are resolved, and an absolute path elsewhere is
+refused like a relative one that climbs out. A viewer that has neither a
+document folder nor a `BaseUrl` then opens no local image at all.
+
+A destination with a scheme other than `http` or `https`, `file:` included, is
+offered to `OnResolveImage` and otherwise shown as a missing image.
 
 ```pascal
 uses
@@ -1189,6 +1212,10 @@ carrying a data URI, `text`, and filters built from `feGaussianBlur`,
 
 Refused whole, so a document is never drawn half right: `foreignObject`, an
 image pointing outside the document, and any filter primitive not in that list.
+The same goes for a document whose canvas, pattern tile, mask or filter layer
+would hold more than `TMarkdownPixelRaster.MaxPixels` pixels (64 million):
+`TMarkdownPixelRaster.Create` raises `EMarkdownRasterTooLarge` for such a size,
+and the engine reports False.
 
 Two units underneath are useful on their own. `Markdown4D.Image.Rasterizer`
 fills polygons with anti-aliasing, one colour or a gradient or a tile, held

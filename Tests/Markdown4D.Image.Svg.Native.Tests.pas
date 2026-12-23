@@ -75,6 +75,15 @@ type
     procedure Rasterize_Pattern_RepeatsItsTileAcrossTheShape;
 
     [Test]
+    [TestCase('Pixel count past the 32-bit range', '70000,70000')]
+    [TestCase('Byte count past the 32-bit range', '32768,32768')]
+    [TestCase('One row past the pixel limit', '8192,8193')]
+    procedure Rasterize_CanvasPastThePixelLimit_IsRefused(const Width, Height: Integer);
+
+    [Test]
+    procedure Rasterize_PatternTilePastThePixelLimit_IsRefused;
+
+    [Test]
     procedure Rasterize_Text_PutsInkOnTheBaseline;
 
     [Test]
@@ -337,6 +346,29 @@ begin
   Assert.AreEqual(Cardinal(Green), ColorAt(Raster, 15, 10), 'And the second');
   Assert.AreEqual(Cardinal(Red), ColorAt(Raster, 25, 10), 'The tile starts over one cell along');
   Assert.AreEqual(Cardinal(Green), ColorAt(Raster, 75, 30), 'And keeps repeating to the far corner');
+end;
+
+procedure TNativeSvgRasterizerTests.Rasterize_CanvasPastThePixelLimit_IsRefused(const Width, Height: Integer);
+begin
+  const Svg = Format('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d">' +
+    '<rect width="10" height="10" fill="#ff0000"/></svg>', [Width, Height]);
+  const Data = TEncoding.UTF8.GetBytes(Svg);
+
+  var Raster: TMarkdownSvgRaster;
+  Assert.IsFalse(TMarkdownSvgSupport.TryRasterize(Data, 0, 0, Raster));
+end;
+
+procedure TNativeSvgRasterizerTests.Rasterize_PatternTilePastThePixelLimit_IsRefused;
+begin
+  const Svg = '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40" viewBox="0 0 80 40">' +
+    '<defs><pattern id="p" patternUnits="userSpaceOnUse" width="70000" height="70000">' +
+    '<rect width="10" height="20" fill="#ff0000"/>' +
+    '</pattern></defs>' +
+    '<rect x="0" y="0" width="80" height="40" fill="url(#p)"/></svg>';
+  const Data = TEncoding.UTF8.GetBytes(Svg);
+
+  var Raster: TMarkdownSvgRaster;
+  Assert.IsFalse(TMarkdownSvgSupport.TryRasterize(Data, 0, 0, Raster));
 end;
 
 procedure TNativeSvgRasterizerTests.Rasterize_Text_PutsInkOnTheBaseline;

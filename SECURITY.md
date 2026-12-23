@@ -30,8 +30,9 @@ The library makes two promises, and a way around either one is a vulnerability:
    control characters or casing.
 2. **The viewer components only reach out where the host allows.** Anything
    that makes a viewer fetch an address the host's image settings or the
-   `OnRemoteImageRequest` event should have refused, or that makes it read a
-   file outside the folder the host restricted it to, is in scope.
+   `OnRemoteImageRequest` event should have refused, that makes it read a
+   file outside the folder the host restricted it to, or that makes it open a
+   path on another machine while `AllowNetworkPaths` is off, is in scope.
 
 The same holds for the stricter pipeline options: input that gets markup past
 `EscapeRawHtml`, or a destination with an unlisted scheme past

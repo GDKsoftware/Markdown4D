@@ -66,6 +66,7 @@ contains
   Markdown4D.Html.Subset in '..\Source\Core\Markdown4D.Html.Subset.pas',
   Markdown4D.Parser.Blocks in '..\Source\Core\Markdown4D.Parser.Blocks.pas',
   Markdown4D.Parser.HtmlBlocks in '..\Source\Core\Markdown4D.Parser.HtmlBlocks.pas',
+  Markdown4D.Parser.HtmlTags in '..\Source\Core\Markdown4D.Parser.HtmlTags.pas',
   Markdown4D.Parser.Incremental in '..\Source\Core\Markdown4D.Parser.Incremental.pas',
   Markdown4D.Parser.Inlines in '..\Source\Core\Markdown4D.Parser.Inlines.pas',
   Markdown4D.Parser.Interfaces in '..\Source\Core\Markdown4D.Parser.Interfaces.pas',

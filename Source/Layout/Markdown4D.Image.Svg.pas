@@ -49,6 +49,7 @@ implementation
 const
   SvgSniffByteCount = 1024;
   SvgRootTag = '<svg';
+  BytesPerPixel = 4;
 
 class procedure TMarkdownSvgSupport.RegisterRasterizer(const Rasterizer: TMarkdownSvgRasterizer);
 begin
@@ -98,8 +99,10 @@ begin
       Result := False;
   end;
 
-  const HasPixels = (Raster.Width > 0) and (Raster.Height > 0) and
-    (Length(Raster.Pixels) >= Raster.Width * Raster.Height * 4);
+  // In 64 bits, so a size whose byte count does not fit an Integer cannot pass
+  // for a buffer that is large enough.
+  const RequiredBytes = Int64(Raster.Width) * Int64(Raster.Height) * BytesPerPixel;
+  const HasPixels = (Raster.Width > 0) and (Raster.Height > 0) and (Length(Raster.Pixels) >= RequiredBytes);
   Result := Result and HasPixels;
 end;
 

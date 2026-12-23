@@ -7,7 +7,8 @@ unit Markdown4D.Viewer.ImageSettings;
 
 // What a viewer may do with the image destinations a document names: whether a
 // remote address may be fetched at all, how large a single response may grow,
-// and whether a relative path may leave the folder the document came from.
+// whether a path may leave the folder the document came from, and whether a
+// path may name another machine.
 // Shared by the VCL and FMX viewers so both offer the same switches; each
 // viewer republishes the type under its own unit for existing callers.
 
@@ -26,6 +27,7 @@ type
       FAllowRemote: Boolean;
       FMaxBytes: Integer;
       FRestrictToDocumentFolder: Boolean;
+      FAllowNetworkPaths: Boolean;
 
   public
     constructor Create;
@@ -41,10 +43,17 @@ type
     // Upper bound on one downloaded image. Without it a response claiming to be
     // an image can grow until memory runs out. Zero removes the bound.
     property MaxBytes: Integer read FMaxBytes write FMaxBytes default DefaultMaxBytes;
-    // Keeps a relative image path inside the document's own folder, so a
-    // destination such as "..\..\..\secrets.png" resolves to nothing.
-    property RestrictToDocumentFolder: Boolean read FRestrictToDocumentFolder write FRestrictToDocumentFolder
-      default False;
+    // Keeps every image path inside the document's own folder, or inside the
+    // folder BaseUrl names when the text did not come from a file, so a
+    // destination such as "..\..\..\secrets.png" or an absolute path resolves
+    // to nothing. Without either folder no local image loads while this is set.
+    property RestrictToDocumentFolder: Boolean read FRestrictToDocumentFolder write FRestrictToDocumentFolder default False;
+    // Whether an image path may name another machine or a device, such as
+    // "\\server\share\logo.png" or "//server/share/logo.png". Windows connects
+    // to that machine as the signed-in user the moment the path is looked at,
+    // so this is off unless the application turns it on. A path inside the
+    // folder of the loaded document or inside BaseUrl loads either way.
+    property AllowNetworkPaths: Boolean read FAllowNetworkPaths write FAllowNetworkPaths default False;
   end;
 
 implementation
@@ -70,6 +79,7 @@ begin
   FAllowRemote := Other.FAllowRemote;
   FMaxBytes := Other.FMaxBytes;
   FRestrictToDocumentFolder := Other.FRestrictToDocumentFolder;
+  FAllowNetworkPaths := Other.FAllowNetworkPaths;
 end;
 
 end.
