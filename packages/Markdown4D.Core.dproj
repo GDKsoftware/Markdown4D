@@ -120,6 +120,7 @@
         <DCCReference Include="..\Source\Core\Markdown4D.Html.Subset.pas"/>
         <DCCReference Include="..\Source\Core\Markdown4D.Parser.Blocks.pas"/>
         <DCCReference Include="..\Source\Core\Markdown4D.Parser.HtmlBlocks.pas"/>
+        <DCCReference Include="..\Source\Core\Markdown4D.Parser.HtmlTags.pas"/>
         <DCCReference Include="..\Source\Core\Markdown4D.Parser.Incremental.pas"/>
         <DCCReference Include="..\Source\Core\Markdown4D.Parser.Inlines.pas"/>
         <DCCReference Include="..\Source\Core\Markdown4D.Parser.Interfaces.pas"/>

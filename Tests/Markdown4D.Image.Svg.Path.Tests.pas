@@ -44,6 +44,16 @@ type
 
     [Test]
     procedure Parse_Empty_ProducesNothing;
+
+    [Test]
+    [TestCase('Number after closepath', 'M 0 0 L 10 0 L 10 10 Z 1')]
+    [TestCase('Number directly after closepath', 'M0 0L10 0L10 10Z1')]
+    [TestCase('Text after closepath', 'M 0 0 L 10 0 L 10 10 Z ?')]
+    [TestCase('Lower case closepath', 'M 0 0 L 10 0 L 10 10 z 1 2 3')]
+    procedure Parse_SomethingElseThanACommandAfterClosePath_EndsThePath(const Data: string);
+
+    [Test]
+    procedure Parse_CommandAfterClosePath_StartsTheNextSubPath;
   end;
 
 implementation
@@ -160,6 +170,22 @@ begin
   Assert.AreEqual(0, TTestArray.CountOf(TSvgPathParser.Parse('')));
   Assert.AreEqual(0, TTestArray.CountOf(TSvgPathParser.Parse('   ')));
   Assert.AreEqual(0, TTestArray.CountOf(TSvgPathParser.Parse('M 10 10')));
+end;
+
+procedure TSvgPathParserTests.Parse_SomethingElseThanACommandAfterClosePath_EndsThePath(const Data: string);
+begin
+  const Paths = TSvgPathParser.Parse(Data);
+
+  Assert.AreEqual(1, TTestArray.CountOf(Paths));
+  Assert.IsTrue(Paths[0].IsClosed, 'What was read before the stray text is kept');
+end;
+
+procedure TSvgPathParserTests.Parse_CommandAfterClosePath_StartsTheNextSubPath;
+begin
+  const Paths = TSvgPathParser.Parse('M 0 0 L 10 0 L 10 10 Z M 20 0 L 30 0');
+
+  Assert.AreEqual(2, TTestArray.CountOf(Paths));
+  Assert.AreEqual(20.0, Paths[1].Points[0].X, Tolerance);
 end;
 
 end.

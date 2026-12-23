@@ -26,25 +26,40 @@ type
     const
       FirstKind = THtmlBlockKind.RawTextElement;
       LastKind = THtmlBlockKind.CompleteTag;
+      LastPatternKind = THtmlBlockKind.BlockElement;
       LastLineTerminatedKind = THtmlBlockKind.CData;
       InterruptingKindLimit = THtmlBlockKind.CompleteTag;
       BlockTagNames = 'address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|'
         + 'dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[123456]|head|header|hr|'
         + 'html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|'
         + 'summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul';
+      TagNamePattern = '[A-Za-z][A-Za-z0-9-]*';
+      AttributeNamePattern = '[a-zA-Z_:][a-zA-Z0-9:._-]*';
+      AttributeValuePattern = '(?:[^"''=<>`\x00-\x20]+|''[^'']*''|"[^"]*")';
+      AttributeValueSpecPattern = '\s*=\s*' + AttributeValuePattern;
+      AttributePattern = '\s+' + AttributeNamePattern + '(?:' + AttributeValueSpecPattern + ')?';
+      OpenTagPattern = '<' + TagNamePattern + '(?:' + AttributePattern + ')*\s*/?>';
+      CloseTagPattern = '</' + TagNamePattern + '\s*>';
     var
-      FOpenPatterns: array[FirstKind..LastKind] of TRegEx;
+      FOpenPatterns: array[FirstKind..LastPatternKind] of TRegEx;
       FClosePatterns: array[FirstKind..LastLineTerminatedKind] of TRegEx;
+    function StartsKind(const Kind: THtmlBlockKind; const LineRest: string): Boolean;
+    class function IsCompleteTagLine(const LineRest: string): Boolean; static;
 
   public
     const
-      TagName = '[A-Za-z][A-Za-z0-9-]*';
-      AttributeName = '[a-zA-Z_:][a-zA-Z0-9:._-]*';
-      AttributeValue = '(?:[^"''=<>`\x00-\x20]+|''[^'']*''|"[^"]*")';
-      AttributeValueSpec = '\s*=\s*' + AttributeValue;
-      Attribute = '\s+' + AttributeName + '(?:' + AttributeValueSpec + ')?';
-      OpenTag = '<' + TagName + '(?:' + Attribute + ')*\s*/?>';
-      CloseTag = '</' + TagName + '\s*>';
+      // No longer used by the parser, which reads tags with THtmlTagScanner.
+      // Kept for code that built its own expressions from them; the message of a
+      // deprecation has to be a literal, hence its repetition. Matching a long
+      // tag with OpenTag costs the regular expression engine stack for every
+      // attribute.
+      TagName = TagNamePattern deprecated 'Use THtmlTagScanner';
+      AttributeName = AttributeNamePattern deprecated 'Use THtmlTagScanner';
+      AttributeValue = AttributeValuePattern deprecated 'Use THtmlTagScanner';
+      AttributeValueSpec = AttributeValueSpecPattern deprecated 'Use THtmlTagScanner';
+      Attribute = AttributePattern deprecated 'Use THtmlTagScanner';
+      OpenTag = OpenTagPattern deprecated 'Use THtmlTagScanner';
+      CloseTag = CloseTagPattern deprecated 'Use THtmlTagScanner';
     class function EndsAtBlankLine(const Kind: THtmlBlockKind): Boolean;
     constructor Create;
     function TryMatchStart(const LineRest: string; const AllowInterruptingKind: Boolean; out Kind: THtmlBlockKind): Boolean;
@@ -52,6 +67,11 @@ type
   end;
 
 implementation
+
+uses
+  Markdown4D.Parser.HtmlTags;
+
+{ THtmlBlockScanner }
 
 class function THtmlBlockScanner.EndsAtBlankLine(const Kind: THtmlBlockKind): Boolean;
 begin
@@ -68,7 +88,6 @@ begin
   FOpenPatterns[THtmlBlockKind.Declaration] := TRegEx.Create('^<![A-Za-z]');
   FOpenPatterns[THtmlBlockKind.CData] := TRegEx.Create('^<!\[CDATA\[');
   FOpenPatterns[THtmlBlockKind.BlockElement] := TRegEx.Create('^</?(?:' + BlockTagNames + ')(?:\s|/?>|$)', [roIgnoreCase]);
-  FOpenPatterns[THtmlBlockKind.CompleteTag] := TRegEx.Create('^(?:' + OpenTag + '|' + CloseTag + ')\s*$', [roIgnoreCase]);
 
   FClosePatterns[THtmlBlockKind.RawTextElement] := TRegEx.Create('</(?:script|pre|textarea|style)>', [roIgnoreCase]);
   FClosePatterns[THtmlBlockKind.Comment] := TRegEx.Create('-->');
@@ -88,7 +107,7 @@ begin
     if RequiresNonInterrupting then
       Continue;
 
-    if FOpenPatterns[Candidate].IsMatch(LineRest) then
+    if StartsKind(Candidate, LineRest) then
     begin
       Kind := Candidate;
       Result := True;
@@ -97,6 +116,27 @@ begin
   end;
 
   Result := False;
+end;
+
+function THtmlBlockScanner.StartsKind(const Kind: THtmlBlockKind; const LineRest: string): Boolean;
+begin
+  if Kind = THtmlBlockKind.CompleteTag then
+    Result := IsCompleteTagLine(LineRest)
+  else
+    Result := FOpenPatterns[Kind].IsMatch(LineRest);
+end;
+
+// One open or closing tag with nothing but whitespace after it.
+class function THtmlBlockScanner.IsCompleteTagLine(const LineRest: string): Boolean;
+begin
+  var TagEnd: Integer;
+  if not THtmlTagScanner.TryScanTag(LineRest, 1, TagEnd) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  Result := (THtmlTagScanner.WhitespaceEnd(LineRest, TagEnd) > Length(LineRest));
 end;
 
 function THtmlBlockScanner.EndsOnSameLine(const Kind: THtmlBlockKind; const LineRest: string): Boolean;

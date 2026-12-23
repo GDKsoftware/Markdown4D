@@ -8,11 +8,26 @@ unit Markdown4D.Viewer.Shared;
 interface
 
 uses
+  System.SysUtils,
   System.UITypes,
   Markdown4D.Layout.Interfaces;
 
 type
   TMarkdownViewerShared = class
+  private
+    const
+      MinSchemeLength = 2;
+      DriveColonIndex = 2;
+      SchemeTerminator = ':';
+    class function IsPathSeparator(const Value: Char): Boolean;
+    class function HasColonPastTheDrive(const Path: string): Boolean;
+    class function TryResolveLocalImagePath(const Source, BaseUrl, DocumentFolder: string;
+      const RestrictToDocumentFolder, AllowNetworkPaths: Boolean; out Path: string): Boolean;
+    class function MayOpenOnNetwork(const Path, BaseUrl, DocumentFolder: string;
+      const AllowNetworkPaths: Boolean): Boolean;
+    class function IsInsideNetworkFolder(const Path, Folder: string): Boolean;
+    class function IsInsideRestrictionFolder(const Path, BaseUrl, DocumentFolder: string): Boolean;
+
   public
     class function AlphaOf(const Color: TLayoutColor): Byte;
     class function FontStylesOf(const Font: TMarkdownFontStyle): TFontStyles;
@@ -22,6 +37,22 @@ type
       out Url: string): Boolean; overload;
     class function TryResolveImageUrl(const Source, BaseUrl, DocumentFolder: string;
       const RestrictToDocumentFolder: Boolean; out Url: string): Boolean; overload;
+    // Url comes back as one of three things: an http(s) address for the
+    // downloader, an address with another scheme that only the application's
+    // own resolver can supply, or the canonical path of a local file. False
+    // means the settings refuse the destination, and Url is then empty.
+    class function TryResolveImageUrl(const Source, BaseUrl, DocumentFolder: string;
+      const RestrictToDocumentFolder, AllowNetworkPaths: Boolean; out Url: string): Boolean; overload;
+    // Whether the text starts with a URL scheme, such as http: or file:. One
+    // letter before the colon is a drive, not a scheme.
+    class function HasUrlScheme(const Url: string): Boolean;
+    // Reads a local image. False for a file that cannot be opened or read, so
+    // a locked or unreadable file is a missing image and not an error that
+    // reaches whoever set the text.
+    class function TryReadImageFile(const FilePath: string; out Data: TBytes): Boolean;
+    // Whether opening the path would reach for another machine or a device: a
+    // UNC path in any spelling, or a path in the \\?\ or \\.\ namespace.
+    class function IsNetworkPath(const Path: string): Boolean;
     class function NormalizedLocalPath(const Value: string): string;
     class function IsInsideFolder(const Path, Folder: string): Boolean;
     class procedure RegisterDefaultHighlighters;
@@ -30,7 +61,7 @@ type
 implementation
 
 uses
-  System.SysUtils,
+  System.Classes,
   System.IOUtils,
   Markdown4D.Defines,
   Markdown4D.Layout.Defaults,
@@ -93,50 +124,183 @@ end;
 class function TMarkdownViewerShared.TryResolveImageUrl(const Source, BaseUrl, DocumentFolder: string;
   const RestrictToDocumentFolder: Boolean; out Url: string): Boolean;
 begin
+  Result := TryResolveImageUrl(Source, BaseUrl, DocumentFolder, RestrictToDocumentFolder, False, Url);
+end;
+
+class function TMarkdownViewerShared.TryResolveImageUrl(const Source, BaseUrl, DocumentFolder: string;
+  const RestrictToDocumentFolder, AllowNetworkPaths: Boolean; out Url: string): Boolean;
+begin
   Url := Source;
-  try
-    if Source.Contains(UrlSchemeSeparator) then
-    begin
-      Result := True;
-      Exit;
-    end;
 
-    if BaseUrl <> '' then
-    begin
-      // A base carrying a scheme names a server rather than a folder on this
-      // machine, so a folder restriction has nothing to compare against.
-      if BaseUrl.Contains(UrlSchemeSeparator) then
-      begin
-        Url := BaseUrl + Source;
-        Result := True;
-        Exit;
-      end;
-
-      Url := NormalizedLocalPath(TPath.Combine(BaseUrl, Source));
-    end
-    else
-    begin
-      const UsesDocumentFolder = (DocumentFolder <> '') and not TPath.IsPathRooted(Source);
-      if UsesDocumentFolder then
-        Url := NormalizedLocalPath(TPath.Combine(DocumentFolder, Source));
-    end;
-
-    const EscapesDocumentFolder = RestrictToDocumentFolder and (DocumentFolder <> '') and
-      (not IsInsideFolder(Url, DocumentFolder));
-    if EscapesDocumentFolder then
-    begin
-      Url := '';
-      Result := False;
-      Exit;
-    end;
-
+  if HasUrlScheme(Source) then
+  begin
     Result := True;
+    Exit;
+  end;
+
+  // A base carrying a scheme names a server rather than a folder on this
+  // machine, so a folder restriction has nothing to compare against.
+  if HasUrlScheme(BaseUrl) then
+  begin
+    Url := BaseUrl + Source;
+    Result := True;
+    Exit;
+  end;
+
+  try
+    Result := TryResolveLocalImagePath(Source, BaseUrl, DocumentFolder, RestrictToDocumentFolder,
+      AllowNetworkPaths, Url);
   except
     on EArgumentException do
       Result := False;
     on EInOutError do
       Result := False;
+    on ENotSupportedException do
+      Result := False;
   end;
+
+  if not Result then
+    Url := '';
+end;
+
+class function TMarkdownViewerShared.TryResolveLocalImagePath(const Source, BaseUrl, DocumentFolder: string;
+  const RestrictToDocumentFolder, AllowNetworkPaths: Boolean; out Path: string): Boolean;
+begin
+  Path := Source;
+  Result := False;
+
+  const UsesDocumentFolder = (BaseUrl = '') and (DocumentFolder <> '') and (not TPath.IsPathRooted(Source));
+  if BaseUrl <> '' then
+    Path := TPath.Combine(BaseUrl, Source)
+  else if UsesDocumentFolder then
+    Path := TPath.Combine(DocumentFolder, Source);
+
+  // Decided on the text alone and before anything else looks at the path:
+  // even asking whether a file exists on another machine connects to it.
+  if not MayOpenOnNetwork(Path, BaseUrl, DocumentFolder, AllowNetworkPaths) then
+    Exit;
+
+  Path := NormalizedLocalPath(Path);
+
+  // Once more on the canonical path, which is the one that gets opened.
+  if not MayOpenOnNetwork(Path, BaseUrl, DocumentFolder, AllowNetworkPaths) then
+    Exit;
+
+  // A colon anywhere else names a stream inside a file or is no path at all.
+  if HasColonPastTheDrive(Path) then
+    Exit;
+
+  const EscapesFolder = RestrictToDocumentFolder and (not IsInsideRestrictionFolder(Path, BaseUrl, DocumentFolder));
+  if EscapesFolder then
+    Exit;
+
+  Result := True;
+end;
+
+// A path on the network is only opened when the application allows those, or
+// when it lies in a network folder the application itself pointed the viewer
+// at: the folder of the loaded document or a base folder.
+class function TMarkdownViewerShared.MayOpenOnNetwork(const Path, BaseUrl, DocumentFolder: string;
+  const AllowNetworkPaths: Boolean): Boolean;
+begin
+  const IsLocalOrAllowed = AllowNetworkPaths or (not IsNetworkPath(Path));
+  if IsLocalOrAllowed then
+  begin
+    Result := True;
+    Exit;
+  end;
+
+  Result := IsInsideNetworkFolder(Path, BaseUrl) or IsInsideNetworkFolder(Path, DocumentFolder);
+end;
+
+class function TMarkdownViewerShared.IsInsideNetworkFolder(const Path, Folder: string): Boolean;
+begin
+  Result := (Folder <> '') and IsNetworkPath(Folder) and IsInsideFolder(Path, Folder);
+end;
+
+// The folder of the document when there is one, and the base folder otherwise.
+// Without either there is no folder to stay inside, so nothing passes. A
+// relative folder cannot be compared canonically and holds nothing either.
+class function TMarkdownViewerShared.IsInsideRestrictionFolder(const Path, BaseUrl, DocumentFolder: string): Boolean;
+begin
+  var Folder := DocumentFolder;
+  if Folder = '' then
+    Folder := BaseUrl;
+
+  const HasFolder = (Folder <> '') and TPath.IsPathRooted(Folder);
+
+  Result := HasFolder and IsInsideFolder(Path, Folder);
+end;
+
+class function TMarkdownViewerShared.HasUrlScheme(const Url: string): Boolean;
+begin
+  Result := False;
+
+  const SchemeEnd = Pos(SchemeTerminator, Url);
+  const SchemeLength = SchemeEnd - 1;
+  if SchemeLength < MinSchemeLength then
+    Exit;
+
+  if not CharInSet(Url[1], ['A'..'Z', 'a'..'z']) then
+    Exit;
+
+  for var Index := 2 to SchemeLength do
+  begin
+    if not CharInSet(Url[Index], ['A'..'Z', 'a'..'z', '0'..'9', '+', '-', '.']) then
+      Exit;
+  end;
+
+  Result := True;
+end;
+
+class function TMarkdownViewerShared.HasColonPastTheDrive(const Path: string): Boolean;
+begin
+  Result := (Pos(SchemeTerminator, Path, DriveColonIndex + 1) > 0);
+end;
+
+class function TMarkdownViewerShared.TryReadImageFile(const FilePath: string; out Data: TBytes): Boolean;
+begin
+  Data := nil;
+
+  try
+    Data := TFile.ReadAllBytes(FilePath);
+    Result := True;
+  except
+    on EInOutError do
+      Result := False;
+    on EStreamError do
+      Result := False;
+    on EArgumentException do
+      Result := False;
+    on ENotSupportedException do
+      Result := False;
+  end;
+end;
+
+class function TMarkdownViewerShared.IsPathSeparator(const Value: Char): Boolean;
+begin
+  Result := (Value = '\') or (Value = '/');
+end;
+
+class function TMarkdownViewerShared.IsNetworkPath(const Path: string): Boolean;
+begin
+  const StartsWithSeparator = (Length(Path) >= 2) and IsPathSeparator(Path[1]);
+  if not StartsWithSeparator then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  // \\host\share, //host/share and the mixed spellings, and with them the
+  // \\?\ and \\.\ namespaces that reach a share through \\?\UNC\.
+  if IsPathSeparator(Path[2]) then
+  begin
+    Result := True;
+    Exit;
+  end;
+
+  // \??\ is the same namespace as \\?\ in the spelling of the object manager.
+  Result := (Length(Path) >= 4) and (Path[2] = '?') and (Path[3] = '?') and IsPathSeparator(Path[4]);
 end;
 
 // Compares canonical paths, so neither "..", a doubled separator nor a differing
@@ -162,7 +326,15 @@ begin
     Exit;
   end;
 
-  Result := TPath.GetFullPath(Value);
+  try
+    Result := TPath.GetFullPath(Value);
+  except
+    // TPath refuses a path of MAX_PATH characters or more on a Windows older
+    // than 10 version 1607. ExpandFileName resolves the same segments without
+    // that check, so a long path stays a path the application may open.
+    on EPathTooLongException do
+      Result := ExpandFileName(Value);
+  end;
 end;
 
 class procedure TMarkdownViewerShared.RegisterDefaultHighlighters;

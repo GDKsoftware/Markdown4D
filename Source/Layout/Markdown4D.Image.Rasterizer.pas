@@ -60,6 +60,10 @@ type
   // another one. Empty means no clipping.
   TMarkdownClipMask = TArray<Byte>;
 
+  // A raster was asked for that holds more pixels than
+  // TMarkdownPixelRaster.MaxPixels.
+  EMarkdownRasterTooLarge = class(Exception);
+
   // A tightly packed, top-down, premultiplied BGRA buffer (stride = Width * 4),
   // the same shape the SVG rasterizer produces, so both drop into a VCL or FMX
   // bitmap without a per-pixel conversion.
@@ -67,6 +71,16 @@ type
     Width: Integer;
     Height: Integer;
     Pixels: TBytes;
+    const
+      // The most pixels one raster holds, 256 MB of buffer. Every offset into
+      // Pixels is an Integer, so the bound also keeps Width * Height * 4 inside
+      // that range.
+      MaxPixels = 64 * 1024 * 1024;
+      BytesPerPixel = 4;
+    // Whether a raster of this size stays within MaxPixels. A painter asks
+    // first, since it cannot raise halfway through a paint.
+    class function Fits(const Width, Height: Integer): Boolean; static;
+    // Raises EMarkdownRasterTooLarge for a size that does not fit.
     class function Create(const Width, Height: Integer): TMarkdownPixelRaster; static;
     function IsEmpty: Boolean;
   end;
@@ -298,11 +312,22 @@ begin
   Result := Stops[Last].Color;
 end;
 
+class function TMarkdownPixelRaster.Fits(const Width, Height: Integer): Boolean;
+begin
+  const PixelCount = Int64(Max(0, Width)) * Int64(Max(0, Height));
+
+  Result := (PixelCount <= MaxPixels);
+end;
+
 class function TMarkdownPixelRaster.Create(const Width, Height: Integer): TMarkdownPixelRaster;
 begin
+  if not Fits(Width, Height) then
+    raise EMarkdownRasterTooLarge.CreateFmt('A raster of %d by %d pixels exceeds the limit of %d pixels',
+      [Width, Height, MaxPixels]);
+
   Result.Width := Max(0, Width);
   Result.Height := Max(0, Height);
-  SetLength(Result.Pixels, Result.Width * Result.Height * 4);
+  SetLength(Result.Pixels, Result.Width * Result.Height * BytesPerPixel);
 end;
 
 function TMarkdownPixelRaster.IsEmpty: Boolean;
@@ -457,7 +482,7 @@ begin
   var Raster := TMarkdownPixelRaster.Create(Width, Height);
   FillPaintedContoursInto(Raster, Contours, TMarkdownPaint.SolidColor($FFFFFFFF), Rule, nil);
 
-  SetLength(Result, Width * Height);
+  SetLength(Result, Raster.Width * Raster.Height);
   for var Index := 0 to High(Result) do
   begin
     Result[Index] := Raster.Pixels[Index * BytesPerPixel + 3];

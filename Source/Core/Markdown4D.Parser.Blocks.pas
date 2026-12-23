@@ -59,6 +59,11 @@ type
       MinThematicMarkers = 3;
       MaxOrderedDigits = 9;
       MaxMarkerPaddingColumns = 5;
+      // The most empty cells one table gets added to rows shorter than their
+      // header, the bound cmark-gfm sets. A header of thousands of
+      // columns would otherwise turn every one-character row into thousands of
+      // cells.
+      MaxAutocompletedTableCells = $80000;
       MathFenceLength = 2;
       MathInfoString = 'math';
       HashChar = '#';
@@ -115,12 +120,15 @@ type
     function ContinueFrontMatter(const Block: TStagingBlock): TContinueResult;
     function IsClosingFenceLine(const Block: TStagingBlock): Boolean;
     function ContinueHtmlBlock(const Block: TStagingBlock): TContinueResult;
-    function ContinueTable: TContinueResult;
+    function ContinueTable(const Block: TStagingBlock): TContinueResult;
     function TableRowIsInterrupted: Boolean;
+    function MissingTableCellCount(const Block: TStagingBlock): Integer;
     function IsFenceOpeningLine: Boolean;
     function IsMathFenceLine: Boolean;
     function IsListMarkerLine: Boolean;
     function OpenNewBlocks(const StartContainer: TStagingBlock; const LeafAlreadyMatched: Boolean): TStagingBlock;
+    class function NestingDepthOf(const Block: TStagingBlock): Integer; static;
+    class function MayNestInside(const Container: TStagingBlock): Boolean; static;
     function TryStartBlock(const Container: TStagingBlock): TMarkdownBlockStart;
     function TryStartBlockQuote: TMarkdownBlockStart;
     function TryConsumeBlockQuoteMarker: Boolean;
@@ -253,6 +261,7 @@ type
 implementation
 
 uses
+  System.Math,
   Markdown4D.Defines,
   Markdown4D.Text.Unescape;
 
@@ -425,7 +434,7 @@ begin
     TMarkdownNodeKind.HtmlBlock:
       Result := ContinueHtmlBlock(Block);
     TMarkdownNodeKind.Table:
-      Result := ContinueTable;
+      Result := ContinueTable(Block);
     TMarkdownNodeKind.Heading, TMarkdownNodeKind.ThematicBreak:
       Result := TContinueResult.Rejected;
     TMarkdownNodeKind.Paragraph:
@@ -581,7 +590,7 @@ begin
   Result := TContinueResult.Continued;
 end;
 
-function TBlockParser.ContinueTable: TContinueResult;
+function TBlockParser.ContinueTable(const Block: TStagingBlock): TContinueResult;
 begin
   if FBlank then
   begin
@@ -595,7 +604,26 @@ begin
     Exit;
   end;
 
+  // Past the bound the table ends, and the line starts a paragraph after it.
+  const BudgetIsSpent = (Block.AutocompletedTableCells > MaxAutocompletedTableCells);
+  if BudgetIsSpent then
+  begin
+    Result := TContinueResult.Rejected;
+    Exit;
+  end;
+
+  Block.AutocompletedTableCells := Block.AutocompletedTableCells + MissingTableCellCount(Block);
+
   Result := TContinueResult.Continued;
+end;
+
+// How many cells the row on the current line falls short of its header, which
+// is how many empty ones the table node adds to it.
+function TBlockParser.MissingTableCellCount(const Block: TStagingBlock): Integer;
+begin
+  const Cells = SplitTableRow(FScanner.RestOfLine, FKeepsWikiLinks);
+
+  Result := Max(0, Length(Block.TableAlignments) - Length(Cells));
 end;
 
 function TBlockParser.TableRowIsInterrupted: Boolean;
@@ -782,8 +810,35 @@ begin
   Result := TMarkdownBlockStart.NoMatch;
 end;
 
+// How many block quotes and list items the block sits in, itself included.
+class function TBlockParser.NestingDepthOf(const Block: TStagingBlock): Integer;
+begin
+  Result := 0;
+
+  var Ancestor := Block;
+  while Ancestor <> nil do
+  begin
+    const Nests = (Ancestor.Kind = TMarkdownNodeKind.BlockQuote) or (Ancestor.Kind = TMarkdownNodeKind.ListItem);
+    if Nests then
+      Inc(Result);
+
+    Ancestor := Ancestor.Parent;
+  end;
+end;
+
+class function TBlockParser.MayNestInside(const Container: TStagingBlock): Boolean;
+begin
+  Result := (NestingDepthOf(Container) < MaxNestingDepth);
+end;
+
 function TBlockParser.TryStartBlockQuote: TMarkdownBlockStart;
 begin
+  if not MayNestInside(FStartContainer) then
+  begin
+    Result := TMarkdownBlockStart.NoMatch;
+    Exit;
+  end;
+
   if not TryConsumeBlockQuoteMarker then
   begin
     Result := TMarkdownBlockStart.NoMatch;
@@ -1392,7 +1447,8 @@ end;
 
 function TBlockParser.TryStartListItem(const Container: TStagingBlock): TMarkdownBlockStart;
 begin
-  const MayStart = (FScanner.Indent < CodeIndent) or (Container.Kind = TMarkdownNodeKind.List);
+  const MayStart = ((FScanner.Indent < CodeIndent) or (Container.Kind = TMarkdownNodeKind.List)) and
+    MayNestInside(Container);
   if not MayStart then
   begin
     Result := TMarkdownBlockStart.NoMatch;

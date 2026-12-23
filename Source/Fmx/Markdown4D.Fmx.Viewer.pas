@@ -1759,7 +1759,7 @@ begin
 
   var Url: string;
   const Resolved = TMarkdownViewerShared.TryResolveImageUrl(Source, FImages.BaseUrl, FDocumentFolder,
-    FImages.RestrictToDocumentFolder, Url);
+    FImages.RestrictToDocumentFolder, FImages.AllowNetworkPaths, Url);
   if not Resolved then
   begin
     ApplyFailedImage(Source);
@@ -1779,6 +1779,14 @@ begin
 
     FRequestedImageSources.Add(Source, True);
     FImageDownloader.Download(Source, Url, FImages.MaxBytes);
+    Exit;
+  end;
+
+  // An address with any other scheme is for OnResolveImage alone, and is never
+  // handed to the file system.
+  if TMarkdownViewerShared.HasUrlScheme(Url) then
+  begin
+    ApplyFailedImage(Source);
     Exit;
   end;
 
@@ -1830,7 +1838,13 @@ begin
 
   if TMarkdownSvgSupport.IsAvailable then
   begin
-    const FileData = TFile.ReadAllBytes(FilePath);
+    var FileData: TBytes;
+    if not TMarkdownViewerShared.TryReadImageFile(FilePath, FileData) then
+    begin
+      ApplyFailedImage(Source);
+      Exit;
+    end;
+
     if TMarkdownSvgSupport.LooksLikeSvg(FileData) then
     begin
       if not TryLoadSvg(Source, FileData) then

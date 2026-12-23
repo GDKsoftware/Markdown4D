@@ -54,6 +54,24 @@ type
     procedure Fill_FewerThanThreePoints_LeavesTheRasterEmpty;
 
     [Test]
+    [TestCase('Empty', '0,0,True')]
+    [TestCase('Exactly the pixel limit', '8192,8192,True')]
+    [TestCase('One row past the pixel limit', '8192,8193,False')]
+    [TestCase('Pixel count past the 32-bit range', '65536,65536,False')]
+    [TestCase('Byte count past the 32-bit range', '32768,32768,False')]
+    [TestCase('Largest sides', '2147483647,2147483647,False')]
+    procedure Fits_Size_IsBoundedByThePixelLimit(const Width, Height: Integer; const ExpectedFits: Boolean);
+
+    [Test]
+    [TestCase('Pixel count past the 32-bit range', '65536,65536')]
+    [TestCase('Byte count past the 32-bit range', '32768,32768')]
+    [TestCase('One row past the pixel limit', '8192,8193')]
+    procedure Create_SizePastThePixelLimit_Raises(const Width, Height: Integer);
+
+    [Test]
+    procedure Create_OrdinarySize_HoldsFourBytesForEveryPixel;
+
+    [Test]
     procedure SegmentsForRadius_LargerRadius_YieldsMoreSegments;
 
     [Test]
@@ -64,7 +82,8 @@ implementation
 
 uses
   System.SysUtils,
-  System.Math;
+  System.Math,
+  Markdown4D.Tests.Arrays;
 
 class function TMarkdownPolygonRasterizerTests.PixelOffset(const Raster: TMarkdownPixelRaster; const X, Y: Integer): Integer;
 begin
@@ -188,6 +207,28 @@ begin
 
   Assert.IsFalse(Raster.IsEmpty, 'The buffer is still allocated');
   Assert.AreEqual(0, Alpha(Raster, 4, 4), 'Two points enclose no area');
+end;
+
+procedure TMarkdownPolygonRasterizerTests.Fits_Size_IsBoundedByThePixelLimit(const Width, Height: Integer; const ExpectedFits: Boolean);
+begin
+  Assert.AreEqual(ExpectedFits, TMarkdownPixelRaster.Fits(Width, Height));
+end;
+
+procedure TMarkdownPolygonRasterizerTests.Create_SizePastThePixelLimit_Raises(const Width, Height: Integer);
+begin
+  Assert.WillRaise(
+    procedure
+    begin
+      TMarkdownPixelRaster.Create(Width, Height);
+    end,
+    EMarkdownRasterTooLarge);
+end;
+
+procedure TMarkdownPolygonRasterizerTests.Create_OrdinarySize_HoldsFourBytesForEveryPixel;
+begin
+  const Raster = TMarkdownPixelRaster.Create(RasterWidth, RasterHeight);
+
+  Assert.AreEqual(RasterWidth * RasterHeight * TMarkdownPixelRaster.BytesPerPixel, TTestArray.CountOf(Raster.Pixels));
 end;
 
 // A fixed segment count tuned for a stroke join disc (a pixel or two across)

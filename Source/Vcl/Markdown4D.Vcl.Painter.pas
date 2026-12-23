@@ -595,6 +595,10 @@ begin
   if (BufferWidth <= 0) or (BufferHeight <= 0) then
     Exit;
 
+  // A shape whose extent holds more pixels than a raster may is left undrawn.
+  if not TMarkdownPixelRaster.Fits(BufferWidth, BufferHeight) then
+    Exit;
+
   var Local: TArray<TLayoutPointF>;
   SetLength(Local, Length(Path));
   for var Index := 0 to High(Path) do
@@ -809,6 +813,10 @@ begin
   const BufferWidth = Ceil(MaxX) - Left + WedgeBufferMargin;
   const BufferHeight = Ceil(MaxY) - Top + WedgeBufferMargin;
   if (BufferWidth <= 0) or (BufferHeight <= 0) then
+    Exit;
+
+  // A shape whose extent holds more pixels than a raster may is left undrawn.
+  if not TMarkdownPixelRaster.Fits(BufferWidth, BufferHeight) then
     Exit;
 
   var Translated: TArray<TArray<TLayoutPointF>>;

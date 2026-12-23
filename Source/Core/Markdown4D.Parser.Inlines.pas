@@ -20,6 +20,7 @@ uses
   Markdown4D.Parser.LinkSyntax,
   Markdown4D.Parser.WikiLinkSyntax,
   Markdown4D.Parser.HtmlBlocks,
+  Markdown4D.Parser.HtmlTags,
   Markdown4D.Ast.Interfaces,
   Markdown4D.Ast;
 
@@ -29,10 +30,14 @@ type
     FValue: IMarkdownNode;
     FPrev: TInlineChainNode;
     FNext: TInlineChainNode;
+    FNestingDepth: Integer;
 
   public
     constructor Create(const Value: IMarkdownNode);
     property Value: IMarkdownNode read FValue;
+    // How many emphasis, link and image nodes sit inside one another under
+    // this node, itself included: zero for anything the parser did not wrap.
+    property NestingDepth: Integer read FNestingDepth write FNestingDepth;
     property Prev: TInlineChainNode read FPrev write FPrev;
     property Next: TInlineChainNode read FNext write FNext;
   end;
@@ -112,10 +117,13 @@ type
       // the current index. Copying the remainder of the content first would cost
       // a full copy per '<', which is quadratic on a paragraph carrying many.
       UriAutolinkPattern = '\G<[A-Za-z][A-Za-z0-9.+-]{1,31}:[^<>\x00-\x20]*>';
-      EmailAutolinkPattern = '\G<([a-zA-Z0-9.!#$%&''*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?'
-        + '(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*)>';
-      HtmlTagPattern = '\G(?:' + THtmlBlockScanner.OpenTag + '|' + THtmlBlockScanner.CloseTag
-        + '|<!-->|<!--->|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<![A-Za-z][^>]*>|<!\[CDATA\[[\s\S]*?\]\]>)';
+      // The inline HTML that is not an open or closing tag: a comment, a
+      // processing instruction, a declaration or a CDATA section. The tags
+      // themselves and the e-mail autolink are read by hand, since each holds a
+      // part that repeats without a bound. See THtmlTagScanner.
+      HtmlMarkupPattern = '\G(?:<!-->|<!--->|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<![A-Za-z][^>]*>'
+        + '|<!\[CDATA\[[\s\S]*?\]\]>)';
+      MaxEmailDomainLabelLength = 63;
     var
       FConfiguration: TMarkdownPipelineConfiguration;
       FContext: IMarkdownInlineParserContext;
@@ -136,8 +144,7 @@ type
       FTextEnd: Integer;
       FLinkScanner: TLinkSyntaxScanner;
       FUriAutolinkRegex: TRegEx;
-      FEmailAutolinkRegex: TRegEx;
-      FHtmlTagRegex: TRegEx;
+      FHtmlMarkupRegex: TRegEx;
       FTaskListCandidate: Boolean;
     procedure BuildTriggerMap;
     function TryDispatch(const Current: Char): Boolean;
@@ -147,6 +154,10 @@ type
     procedure HandleBackticks;
     procedure EmitCodeSpan(const RawContent: string; const SyntaxStart, SyntaxEnd: Integer);
     procedure HandleLessThan;
+    function TryScanBracketedEmail(out AutolinkEnd: Integer): Boolean;
+    function TryScanEmailDomainLabel(const Start: Integer; out LabelEnd: Integer): Boolean;
+    function TryScanInlineHtml(out HtmlEnd: Integer): Boolean;
+    function ContentCharAt(const Index: Integer): Char;
     procedure EmitAutolink(const LabelText, Destination: string; const SyntaxStart: Integer;
                            const IsBracketed: Boolean);
     procedure HandleAmpersand;
@@ -161,6 +172,7 @@ type
     procedure PushBracket(const ChainNode: TInlineChainNode; const ContentStart: Integer; const IsImage: Boolean);
     procedure HandleCloseBracket;
     procedure AbandonBracket(const CloserPos: Integer);
+    procedure AbandonAllBrackets(const CloserPos: Integer);
     function TryParseInlineLinkSuffix(out Destination, Title: string): Boolean;
     function TryResolveReference(const Opener: TInlineBracket; const CloserPos: Integer;
                                  out Destination, Title: string): Boolean;
@@ -195,9 +207,13 @@ type
     class function IsAsciiAlphaNumeric(const Value: Char): Boolean;
     class function IsAsciiLetter(const Value: Char): Boolean;
     class function IsEmailUserChar(const Value: Char): Boolean;
+    class function IsBracketedEmailLocalChar(const Value: Char): Boolean; static;
     procedure ProcessEmphasis(const StackBottom: TInlineDelimiter);
     function FirstDelimiterAbove(const StackBottom: TInlineDelimiter): TInlineDelimiter;
     function FindOpener(const Closer, StackBottom: TInlineDelimiter): TInlineDelimiter;
+    class function DeepestNestingBetween(const First, Stop: TInlineChainNode): Integer; static;
+    class function MayWrap(const First, Stop: TInlineChainNode): Boolean; static;
+    function DropDelimitersThrough(const Last, StackBottom: TInlineDelimiter): TInlineDelimiter;
     function OpenersBottomKey(const Closer: TInlineDelimiter): Integer;
     class function IsRuleOfThreeViolated(const Opener, Closer: TInlineDelimiter): Boolean;
     function ApplyMatch(const Opener, Closer: TInlineDelimiter): TInlineDelimiter;
@@ -214,7 +230,7 @@ type
     procedure ApplyLinkSegment(const Node: TMarkdownAstNode; const StartOffset: Integer);
     procedure ShrinkSegmentEnd(const Node: TMarkdownAstNode; const Count: Integer);
     function AppendInline(const Node: IMarkdownNode): TInlineChainNode;
-    procedure InsertInlineAfter(const ChainNode: TInlineChainNode; const Node: IMarkdownNode);
+    function InsertInlineAfter(const ChainNode: TInlineChainNode; const Node: IMarkdownNode): TInlineChainNode;
     procedure RemoveInlineChainNode(const ChainNode: TInlineChainNode);
     procedure ClearInlineChain;
     procedure AppendDelimiter(const Delimiter: TInlineDelimiter);
@@ -352,8 +368,7 @@ begin
   FBrackets := TObjectList<TInlineBracket>.Create(True);
   FLinkScanner := TLinkSyntaxScanner.Create;
   FUriAutolinkRegex := TRegEx.Create(UriAutolinkPattern);
-  FEmailAutolinkRegex := TRegEx.Create(EmailAutolinkPattern);
-  FHtmlTagRegex := TRegEx.Create(HtmlTagPattern);
+  FHtmlMarkupRegex := TRegEx.Create(HtmlMarkupPattern);
 
   BuildTriggerMap;
 end;
@@ -597,30 +612,106 @@ begin
     Exit;
   end;
 
-  const EmailMatch = FEmailAutolinkRegex.Match(FContent, FIndex);
-  if EmailMatch.Success then
+  var EmailEnd: Integer;
+  if TryScanBracketedEmail(EmailEnd) then
   begin
-    const Email = Copy(EmailMatch.Value, 2, EmailMatch.Length - 2);
+    const Email = Copy(FContent, FIndex + 1, EmailEnd - FIndex - 2);
     EmitAutolink(Email, TMarkdownUnescape.NormalizeUri(MailtoPrefix + Email), FIndex, True);
-    Inc(FIndex, EmailMatch.Length);
+    FIndex := EmailEnd;
     Exit;
   end;
 
-  const TagMatch = FHtmlTagRegex.Match(FContent, FIndex);
-  if TagMatch.Success then
+  var HtmlEnd: Integer;
+  if TryScanInlineHtml(HtmlEnd) then
   begin
     FlushText;
 
-    const HtmlNode = TMarkdownTextNode.Create(TMarkdownNodeKind.InlineHtml, TagMatch.Value);
-    ApplySegment(HtmlNode, FIndex, FIndex + TagMatch.Length);
+    const HtmlNode = TMarkdownTextNode.Create(TMarkdownNodeKind.InlineHtml, Copy(FContent, FIndex, HtmlEnd - FIndex));
+    ApplySegment(HtmlNode, FIndex, HtmlEnd);
 
     AppendInline(HtmlNode);
-    Inc(FIndex, TagMatch.Length);
+    FIndex := HtmlEnd;
     Exit;
   end;
 
   BufferText(LessThan, FIndex, FIndex + 1);
   Inc(FIndex);
+end;
+
+function TInlineParser.ContentCharAt(const Index: Integer): Char;
+begin
+  const IsInside = (Index >= 1) and (Index <= Length(FContent));
+  if not IsInside then
+  begin
+    Result := #0;
+    Exit;
+  end;
+
+  Result := FContent[Index];
+end;
+
+// An address between angle brackets, as the specification defines it: a local
+// part, an at sign and one or more domain labels with a dot between them.
+// AutolinkEnd is the index past the closing bracket.
+function TInlineParser.TryScanBracketedEmail(out AutolinkEnd: Integer): Boolean;
+begin
+  AutolinkEnd := FIndex;
+  Result := False;
+
+  const LocalStart = FIndex + 1;
+  var Index := LocalStart;
+  while IsBracketedEmailLocalChar(ContentCharAt(Index)) do
+  begin
+    Inc(Index);
+  end;
+
+  const HasLocalPart = (Index > LocalStart) and (ContentCharAt(Index) = '@');
+  if not HasLocalPart then
+    Exit;
+
+  var HasNextLabel := True;
+  while HasNextLabel do
+  begin
+    if not TryScanEmailDomainLabel(Index + 1, Index) then
+      Exit;
+
+    HasNextLabel := (ContentCharAt(Index) = '.');
+  end;
+
+  const EndsWithBracket = (ContentCharAt(Index) = GreaterThan);
+  if not EndsWithBracket then
+    Exit;
+
+  AutolinkEnd := Index + 1;
+  Result := True;
+end;
+
+// Letters, digits and hyphens, at most 63 of them, with no hyphen at either end.
+function TInlineParser.TryScanEmailDomainLabel(const Start: Integer; out LabelEnd: Integer): Boolean;
+begin
+  LabelEnd := Start;
+  while IsAsciiAlphaNumeric(ContentCharAt(LabelEnd)) or (ContentCharAt(LabelEnd) = '-') do
+  begin
+    Inc(LabelEnd);
+  end;
+
+  const LabelLength = LabelEnd - Start;
+  const HasValidLength = (LabelLength >= 1) and (LabelLength <= MaxEmailDomainLabelLength);
+
+  Result := HasValidLength and IsAsciiAlphaNumeric(FContent[Start]) and IsAsciiAlphaNumeric(FContent[LabelEnd - 1]);
+end;
+
+function TInlineParser.TryScanInlineHtml(out HtmlEnd: Integer): Boolean;
+begin
+  Result := THtmlTagScanner.TryScanTag(FContent, FIndex, HtmlEnd);
+  if Result then
+    Exit;
+
+  const MarkupMatch = FHtmlMarkupRegex.Match(FContent, FIndex);
+
+  Result := MarkupMatch.Success;
+  if Result then
+    HtmlEnd := FIndex + MarkupMatch.Length;
 end;
 
 // A bracketed autolink is its label between a pair of angle brackets, an
@@ -823,12 +914,30 @@ begin
     Exit;
   end;
 
+  ProcessEmphasis(Opener.DelimiterBottom);
+
+  if not MayWrap(Opener.ChainNode.Next, nil) then
+  begin
+    FIndex := CloserPos + 1;
+    AbandonAllBrackets(CloserPos);
+    Exit;
+  end;
+
   EmitLink(Opener, Destination, Title);
 end;
 
 procedure TInlineParser.AbandonBracket(const CloserPos: Integer);
 begin
   FBrackets.Delete(FBrackets.Count - 1);
+  BufferText(CloseBracket, CloserPos, CloserPos + 1);
+end;
+
+// A bracket opened further out would wrap the same content and nest as deep,
+// so once one link is refused for its depth none of the open brackets can
+// become one.
+procedure TInlineParser.AbandonAllBrackets(const CloserPos: Integer);
+begin
+  FBrackets.Clear;
   BufferText(CloseBracket, CloserPos, CloserPos + 1);
 end;
 
@@ -923,10 +1032,10 @@ begin
   Result := True;
 end;
 
+// The emphasis inside the brackets is already processed by the time the caller
+// gets here, since the depth of the content decides whether it may be wrapped.
 procedure TInlineParser.EmitLink(const Opener: TInlineBracket; const Destination, Title: string);
 begin
-  ProcessEmphasis(Opener.DelimiterBottom);
-
   var Kind := TMarkdownNodeKind.Link;
   if Opener.IsImage then
     Kind := TMarkdownNodeKind.Image;
@@ -935,6 +1044,8 @@ begin
 
   const LinkNode = TMarkdownLinkNode.Create(Kind, Destination, Title);
   ApplyLinkSegment(LinkNode, OpenerSegment.StartOffset);
+
+  const ContentDepth = DeepestNestingBetween(Opener.ChainNode.Next, nil);
 
   var Walker := Opener.ChainNode.Next;
   while Walker <> nil do
@@ -946,7 +1057,9 @@ begin
   end;
 
   RemoveInlineChainNode(Opener.ChainNode);
-  AppendInline(LinkNode);
+
+  const LinkChainNode = AppendInline(LinkNode);
+  LinkChainNode.NestingDepth := ContentDepth + 1;
 
   CloseBracketsAfterLink(Opener.IsImage);
 end;
@@ -1606,6 +1719,12 @@ begin
   Result := IsAsciiAlphaNumeric(Value) or CharInSet(Value, ['.', '-', '_', '+']);
 end;
 
+class function TInlineParser.IsBracketedEmailLocalChar(const Value: Char): Boolean;
+begin
+  Result := IsAsciiAlphaNumeric(Value) or CharInSet(Value, ['.', '!', '#', '$', '%', '&', '''', '*', '+', '/', '=',
+    '?', '^', '_', '`', '{', '|', '}', '~', '-']);
+end;
+
 procedure TInlineParser.ProcessEmphasis(const StackBottom: TInlineDelimiter);
 begin
   FOpenersBottom.Clear;
@@ -1623,7 +1742,11 @@ begin
     const Opener = FindOpener(Closer, StackBottom);
     if Opener <> nil then
     begin
-      Closer := ApplyMatch(Opener, Closer);
+      if MayWrap(Opener.ChainNode.Next, Closer.ChainNode) then
+        Closer := ApplyMatch(Opener, Closer)
+      else
+        Closer := DropDelimitersThrough(Closer, StackBottom);
+
       Continue;
     end;
 
@@ -1678,6 +1801,43 @@ begin
   end;
 
   Result := nil;
+end;
+
+// The deepest nesting among the nodes from First up to, and not including,
+// Stop; nil for Stop runs to the end of the chain.
+class function TInlineParser.DeepestNestingBetween(const First, Stop: TInlineChainNode): Integer;
+begin
+  Result := 0;
+
+  var Walker := First;
+  while (Walker <> nil) and (Walker <> Stop) do
+  begin
+    Result := Max(Result, Walker.NestingDepth);
+    Walker := Walker.Next;
+  end;
+end;
+
+class function TInlineParser.MayWrap(const First, Stop: TInlineChainNode): Boolean;
+begin
+  Result := (DeepestNestingBetween(First, Stop) < MaxNestingDepth);
+end;
+
+// Content that already nests as deep as it may cannot be wrapped again, and
+// every delimiter before the closer would wrap that same content. They all
+// stay text, and the closer with them. Returns the delimiter after the closer.
+function TInlineParser.DropDelimitersThrough(const Last, StackBottom: TInlineDelimiter): TInlineDelimiter;
+begin
+  Result := Last.Next;
+
+  var Walker := Last;
+  while (Walker <> nil) and (Walker <> StackBottom) do
+  begin
+    const Predecessor = Walker.Prev;
+    RemoveDelimiter(Walker);
+    Walker := Predecessor;
+  end;
+
+  FOpenersBottom.Clear;
 end;
 
 function TInlineParser.OpenersBottomKey(const Closer: TInlineDelimiter): Integer;
@@ -1747,6 +1907,7 @@ procedure TInlineParser.WrapNodesInContainer(const Opener, Closer: TInlineDelimi
                                              const Container: TMarkdownAstNode);
 begin
   const ContainerNode: IMarkdownNode = Container;
+  const ContentDepth = DeepestNestingBetween(Opener.ChainNode.Next, Closer.ChainNode);
   var Walker := Opener.ChainNode.Next;
 
   while Walker <> Closer.ChainNode do
@@ -1757,7 +1918,8 @@ begin
     Walker := Successor;
   end;
 
-  InsertInlineAfter(Opener.ChainNode, ContainerNode);
+  const ContainerChainNode = InsertInlineAfter(Opener.ChainNode, ContainerNode);
+  ContainerChainNode.NestingDepth := ContentDepth + 1;
 end;
 
 // An opener gives up the characters closest to the content it wraps, so it
@@ -1930,9 +2092,10 @@ begin
   FLastInline := Result;
 end;
 
-procedure TInlineParser.InsertInlineAfter(const ChainNode: TInlineChainNode; const Node: IMarkdownNode);
+function TInlineParser.InsertInlineAfter(const ChainNode: TInlineChainNode; const Node: IMarkdownNode): TInlineChainNode;
 begin
   const Inserted = TInlineChainNode.Create(Node);
+  Result := Inserted;
 
   Inserted.Prev := ChainNode;
   Inserted.Next := ChainNode.Next;

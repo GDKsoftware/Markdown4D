@@ -35,6 +35,7 @@ type
     class function Create(const Text: string): TSvgNumberReader; static;
     procedure SkipSeparators;
     function AtEnd: Boolean;
+    function Position: Integer;
     function PeekCommand(out Command: Char): Boolean;
     function TakeCommand: Char;
     function TryReadNumber(out Value: Single): Boolean;
@@ -115,6 +116,11 @@ function TSvgNumberReader.AtEnd: Boolean;
 begin
   SkipSeparators;
   Result := FIndex > Length(FText);
+end;
+
+function TSvgNumberReader.Position: Integer;
+begin
+  Result := FIndex;
 end;
 
 procedure TSvgNumberReader.SkipSeparators;
@@ -625,6 +631,8 @@ begin
 
   while not FReader.AtEnd do
   begin
+    const RoundStart = FReader.Position;
+
     var Next: Char;
     if FReader.PeekCommand(Next) then
       Command := FReader.TakeCommand
@@ -643,6 +651,12 @@ begin
       Origin := FState.Current;
 
     if not TryRunCommand(Command, Origin) then
+      Break;
+
+    // A closepath takes no numbers, so one that is followed by something other
+    // than a command reads nothing, and the path ends there.
+    const ReadSomething = (FReader.Position > RoundStart);
+    if not ReadSomething then
       Break;
 
     const StartsNewCurve = CharInSet(UpCase(Command), ['C', 'S', 'Q', 'T', 'A']);
