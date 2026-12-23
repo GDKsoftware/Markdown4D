@@ -14,6 +14,11 @@ type
       DoubleQuote = '"';
       SingleQuote = '''';
       MaxLabelUnits = 1000;
+      // A destination nests its parentheses this deep at most, the bound the
+      // reference implementation of CommonMark keeps. Without one every
+      // bracket in front of a run of opening parentheses reads on to the end
+      // of the paragraph.
+      MaxDestinationParenDepth = 32;
     var
       FContent: string;
       FPosition: Integer;
@@ -155,6 +160,14 @@ begin
     if Current = OpenParen then
     begin
       Inc(OpenParens);
+
+      const NestsTooDeep = (OpenParens > MaxDestinationParenDepth);
+      if NestsTooDeep then
+      begin
+        Result := False;
+        Exit;
+      end;
+
       Inc(FPosition);
       Continue;
     end;

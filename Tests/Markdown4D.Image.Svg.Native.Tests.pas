@@ -84,6 +84,24 @@ type
     procedure Rasterize_PatternTilePastThePixelLimit_IsRefused;
 
     [Test]
+    [TestCase('Within the element limit', '3,10,True')]
+    [TestCase('Past the element limit', '5,30,False')]
+    procedure Rasterize_ReferencesToReferences_AreDrawnUpToTheElementLimit(const Levels, UsesPerLevel: Integer; const ExpectedDrawn: Boolean);
+
+    [Test]
+    [TestCase('Within the depth limit', '400,True')]
+    [TestCase('Past the depth limit', '600,False')]
+    procedure Rasterize_NestedGroups_AreDrawnUpToTheDepthLimit(const Depth: Integer; const ExpectedDrawn: Boolean);
+
+    [Test]
+    [TestCase('Small canvas', '100,True')]
+    [TestCase('Canvas of sixteen million pixels', '4000,False')]
+    procedure Rasterize_ManyClippedShapes_AreDrawnWhileTheLayersFitTheBudget(const CanvasEdge: Integer; const ExpectedDrawn: Boolean);
+
+    [Test]
+    procedure Rasterize_BlurWithAnEnormousDeviation_IsDrawn;
+
+    [Test]
     procedure Rasterize_Text_PutsInkOnTheBaseline;
 
     [Test]
@@ -94,6 +112,7 @@ implementation
 
 uses
   System.SysUtils,
+  System.StrUtils,
   Markdown4D.Image.Glyphs,
   Markdown4D.Image.Svg.Native;
 
@@ -369,6 +388,71 @@ begin
 
   var Raster: TMarkdownSvgRaster;
   Assert.IsFalse(TMarkdownSvgSupport.TryRasterize(Data, 0, 0, Raster));
+end;
+
+// Level zero is a rectangle; every level above it draws the one below it a
+// number of times.
+procedure TNativeSvgRasterizerTests.Rasterize_ReferencesToReferences_AreDrawnUpToTheElementLimit(const Levels, UsesPerLevel: Integer; const ExpectedDrawn: Boolean);
+begin
+  const Builder = TStringBuilder.Create;
+  try
+    Builder.Append('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">');
+    Builder.Append('<defs><rect id="level0" width="4" height="4" fill="#ff0000"/>');
+    for var Level := 1 to Levels do
+    begin
+      Builder.AppendFormat('<g id="level%d">', [Level]);
+      for var Index := 1 to UsesPerLevel do
+      begin
+        Builder.AppendFormat('<use href="#level%d"/>', [Level - 1]);
+      end;
+      Builder.Append('</g>');
+    end;
+    Builder.AppendFormat('</defs><use href="#level%d"/></svg>', [Levels]);
+    const Data = TEncoding.UTF8.GetBytes(Builder.ToString);
+
+    var Raster: TMarkdownSvgRaster;
+    const Drawn = TMarkdownSvgSupport.TryRasterize(Data, 0, 0, Raster);
+
+    Assert.AreEqual(ExpectedDrawn, Drawn);
+  finally
+    Builder.Free;
+  end;
+end;
+
+procedure TNativeSvgRasterizerTests.Rasterize_NestedGroups_AreDrawnUpToTheDepthLimit(const Depth: Integer; const ExpectedDrawn: Boolean);
+begin
+  const Svg = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">' +
+    DupeString('<g>', Depth) + '<rect width="4" height="4" fill="#ff0000"/>' + DupeString('</g>', Depth) + '</svg>';
+  const Data = TEncoding.UTF8.GetBytes(Svg);
+
+  var Raster: TMarkdownSvgRaster;
+  const Drawn = TMarkdownSvgSupport.TryRasterize(Data, 0, 0, Raster);
+
+  Assert.AreEqual(ExpectedDrawn, Drawn);
+end;
+
+procedure TNativeSvgRasterizerTests.Rasterize_ManyClippedShapes_AreDrawnWhileTheLayersFitTheBudget(
+  const CanvasEdge: Integer; const ExpectedDrawn: Boolean);
+begin
+  const ShapeCount = 100;
+  const Svg = Format('<svg xmlns="http://www.w3.org/2000/svg" width="%0:d" height="%0:d" viewBox="0 0 %0:d %0:d">', [CanvasEdge]) +
+    '<defs><clipPath id="c"><rect width="4" height="4"/></clipPath></defs>' +
+    DupeString('<rect width="8" height="8" fill="#ff0000" clip-path="url(#c)"/>', ShapeCount) + '</svg>';
+  const Data = TEncoding.UTF8.GetBytes(Svg);
+
+  var Raster: TMarkdownSvgRaster;
+  const Drawn = TMarkdownSvgSupport.TryRasterize(Data, 0, 0, Raster);
+
+  Assert.AreEqual(ExpectedDrawn, Drawn);
+end;
+
+procedure TNativeSvgRasterizerTests.Rasterize_BlurWithAnEnormousDeviation_IsDrawn;
+begin
+  const Raster = Rasterize('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="150" viewBox="0 0 300 150">' +
+    '<defs><filter id="f"><feGaussianBlur stdDeviation="100000000"/></filter></defs>' +
+    '<rect x="100" y="50" width="100" height="50" fill="#ff0000" filter="url(#f)"/></svg>');
+
+  Assert.IsTrue(AlphaAt(Raster, 5, 5) > 0, 'The blur spreads the shape over the whole canvas');
 end;
 
 procedure TNativeSvgRasterizerTests.Rasterize_Text_PutsInkOnTheBaseline;

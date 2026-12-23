@@ -198,6 +198,7 @@
         <DCCReference Include="..\Source\Layout\Markdown4D.Image.Glyphs.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Image.Glyphs.Gdi.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Image.Decoder.pas"/>
+        <DCCReference Include="..\Source\Layout\Markdown4D.Image.Header.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Image.Svg.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Theme.pas"/>
         <DCCReference Include="..\Source\Layout\Markdown4D.Viewer.ImageDownloader.pas"/>

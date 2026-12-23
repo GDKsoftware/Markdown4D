@@ -9,6 +9,7 @@ uses
   Markdown4D.Fmx.Viewer in '..\Source\Fmx\Markdown4D.Fmx.Viewer.pas',
   Markdown4D.Fmx.Render.Tests in 'Markdown4D.Fmx.Render.Tests.pas',
   Markdown4D.Fmx.Viewer.Tests in 'Markdown4D.Fmx.Viewer.Tests.pas',
+  Markdown4D.Fmx.Viewer.ImageLimits.Tests in 'Markdown4D.Fmx.Viewer.ImageLimits.Tests.pas',
   Markdown4D.Fmx.FrontMatter.Tests in 'Markdown4D.Fmx.FrontMatter.Tests.pas',
   Markdown4D.Fmx.Wedge.Tests in 'Markdown4D.Fmx.Wedge.Tests.pas',
   Markdown4D.Fmx.Polygon.Tests in 'Markdown4D.Fmx.Polygon.Tests.pas',

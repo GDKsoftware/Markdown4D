@@ -29,6 +29,8 @@ type
       ChemistryEnd = '}';
       MatricesPerChemistry = 50;
       ChemistryLevels = 5;
+      ManyArrayColumns = 100000;
+      ManyColumnsBudgetMilliseconds = 2000;
     var
       FMeasurer: ITextMeasurer;
     function Layout(const Source: string; const IsDisplay: Boolean): IMathLayout;
@@ -73,6 +75,12 @@ type
 
     [Test]
     procedure Layout_TallDelimiters_AreDrawnAsShapes;
+
+    [Test]
+    procedure Layout_ArrayWithMoreCellsThanColumns_DrawsEveryCell;
+
+    [Test]
+    procedure Layout_ArrayWithManyColumns_StaysUnderBudget;
 
     [Test]
     procedure Layout_ShortDelimiters_AreGlyphs;
@@ -177,6 +185,7 @@ uses
   System.StrUtils,
   System.Generics.Collections,
   System.Math,
+  System.Diagnostics,
   Markdown4D.Ast,
   Markdown4D.Layout.BlockOverride,
   Markdown4D.Layout.ExtensionCanvas,
@@ -632,6 +641,28 @@ begin
   const Numerator = RunWithText(Drawn, 'a');
   const Denominator = RunWithText(Drawn, 'b');
   Assert.IsTrue(Numerator.Bounds.Bottom <= Denominator.Bounds.Top, 'the numerator ends above the denominator');
+end;
+
+procedure TMathLayoutTests.Layout_ArrayWithMoreCellsThanColumns_DrawsEveryCell;
+begin
+  const Drawn = Items('\begin{array}{|l||c}a&b&c&d\end{array}', True);
+
+  const First = RunWithText(Drawn, 'a');
+  const Last = RunWithText(Drawn, 'd');
+  Assert.IsTrue(First.Bounds.Right <= Last.Bounds.Left, 'the cells stand next to each other');
+  Assert.AreEqual(3, CountOfKind(Drawn, TDisplayItemKind.Rectangle));
+end;
+
+procedure TMathLayoutTests.Layout_ArrayWithManyColumns_StaysUnderBudget;
+begin
+  const Source = Format('\begin{array}{%s}x\end{array}', [DupeString('c', ManyArrayColumns)]);
+
+  const Watch = TStopwatch.StartNew;
+  Layout(Source, True);
+  const ElapsedMilliseconds = Watch.ElapsedMilliseconds;
+
+  const WithinBudget = (ElapsedMilliseconds < ManyColumnsBudgetMilliseconds);
+  Assert.IsTrue(WithinBudget, Format('Laying out %d columns took %d ms', [ManyArrayColumns, ElapsedMilliseconds]));
 end;
 
 procedure TMathLayoutTests.PlainText_MathematicalAlphabets_FoldToPlainOnes(const Glyphs, Expected: string);

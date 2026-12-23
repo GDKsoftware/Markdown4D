@@ -94,6 +94,11 @@ type
   TInlineParser = class
   private
     type
+      THtmlMarkupKind = (Comment, ProcessingInstruction, Declaration, CData);
+      TMathCloserSearch = record
+        ContentStart: Integer;
+        Stop: Integer;
+      end;
       TDelimiterRun = record
         Length: Integer;
         CanOpen: Boolean;
@@ -113,16 +118,20 @@ type
       OpenersBottomBucketsPerChar = 6;
       MaxMathDelimiterLength = 2;
       BacktickMathCloser = Backtick + Dollar;
-      // Anchored with \G instead of ^ so each pattern can be matched in place at
+      // Anchored with \G instead of ^ so the pattern can be matched in place at
       // the current index. Copying the remainder of the content first would cost
       // a full copy per '<', which is quadratic on a paragraph carrying many.
       UriAutolinkPattern = '\G<[A-Za-z][A-Za-z0-9.+-]{1,31}:[^<>\x00-\x20]*>';
-      // The inline HTML that is not an open or closing tag: a comment, a
-      // processing instruction, a declaration or a CDATA section. The tags
-      // themselves and the e-mail autolink are read by hand, since each holds a
-      // part that repeats without a bound. See THtmlTagScanner.
-      HtmlMarkupPattern = '\G(?:<!-->|<!--->|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<![A-Za-z][^>]*>'
-        + '|<!\[CDATA\[[\s\S]*?\]\]>)';
+      EmptyComment = '<!-->';
+      DashComment = '<!--->';
+      CommentOpener = '<!--';
+      CommentCloser = '-->';
+      InstructionOpener = '<?';
+      InstructionCloser = '?>';
+      DeclarationOpener = '<!';
+      CDataOpener = '<![CDATA[';
+      CDataCloser = ']]>';
+      NoSearchRecorded = 0;
       MaxEmailDomainLabelLength = 63;
     var
       FConfiguration: TMarkdownPipelineConfiguration;
@@ -144,8 +153,16 @@ type
       FTextEnd: Integer;
       FLinkScanner: TLinkSyntaxScanner;
       FUriAutolinkRegex: TRegEx;
-      FHtmlMarkupRegex: TRegEx;
       FTaskListCandidate: Boolean;
+      // Per kind of markup the first position from which no closer was found.
+      // A search further on cannot find one either, so it is not made again.
+      FMarkupCloserMissingFrom: array[THtmlMarkupKind] of Integer;
+      // Brackets below this index are already switched off for links.
+      FDeactivatedBracketCount: Integer;
+      FMathCloserMissing: array[1..MaxMathDelimiterLength] of TMathCloserSearch;
+      FRefusedDomainStart: Integer;
+      FRefusedDomainTailStart: Integer;
+    procedure ForgetFailedSearches;
     procedure BuildTriggerMap;
     function TryDispatch(const Current: Char): Boolean;
     function TryHandleCustomDelimiterRun(const Processor: IMarkdownDelimiterProcessor): Boolean;
@@ -157,6 +174,10 @@ type
     function TryScanBracketedEmail(out AutolinkEnd: Integer): Boolean;
     function TryScanEmailDomainLabel(const Start: Integer; out LabelEnd: Integer): Boolean;
     function TryScanInlineHtml(out HtmlEnd: Integer): Boolean;
+    function TryScanHtmlMarkup(out HtmlEnd: Integer): Boolean;
+    function StartsWithAt(const Fragment: string; const Index: Integer): Boolean;
+    function TryFindMarkupCloser(const Kind: THtmlMarkupKind; const Closer: string; const SearchFrom: Integer;
+                                 out HtmlEnd: Integer): Boolean;
     function ContentCharAt(const Index: Integer): Char;
     procedure EmitAutolink(const LabelText, Destination: string; const SyntaxStart: Integer;
                            const IsBracketed: Boolean);
@@ -186,6 +207,7 @@ type
     procedure AddWikiLinkShownNode(const Node: TMarkdownAstNode; const Literal: string;
                                    const ContentStart, ContentEnd: Integer);
     procedure DeactivateLinkBrackets;
+    procedure RemoveLastBracket;
     class function WikiLinkDestination(const Target, Heading: string): string; static;
     function TryParseWwwAutolink: Boolean;
     function TryParseUrlAutolink: Boolean;
@@ -368,7 +390,6 @@ begin
   FBrackets := TObjectList<TInlineBracket>.Create(True);
   FLinkScanner := TLinkSyntaxScanner.Create;
   FUriAutolinkRegex := TRegEx.Create(UriAutolinkPattern);
-  FHtmlMarkupRegex := TRegEx.Create(HtmlMarkupPattern);
 
   BuildTriggerMap;
 end;
@@ -420,6 +441,7 @@ begin
   ClearDelimiterStack;
   ClearInlineChain;
   FBrackets.Clear;
+  ForgetFailedSearches;
 
   while FIndex <= Length(FContent) do
   begin
@@ -707,11 +729,105 @@ begin
   if Result then
     Exit;
 
-  const MarkupMatch = FHtmlMarkupRegex.Match(FContent, FIndex);
+  Result := TryScanHtmlMarkup(HtmlEnd);
+end;
 
-  Result := MarkupMatch.Success;
+// The inline HTML that is not an open or closing tag: a comment, a processing
+// instruction, a declaration or a CDATA section, in the order CommonMark tries
+// them.
+function TInlineParser.TryScanHtmlMarkup(out HtmlEnd: Integer): Boolean;
+begin
+  HtmlEnd := FIndex;
+
+  if StartsWithAt(EmptyComment, FIndex) then
+  begin
+    HtmlEnd := FIndex + Length(EmptyComment);
+    Result := True;
+    Exit;
+  end;
+
+  if StartsWithAt(DashComment, FIndex) then
+  begin
+    HtmlEnd := FIndex + Length(DashComment);
+    Result := True;
+    Exit;
+  end;
+
+  if StartsWithAt(CommentOpener, FIndex) then
+  begin
+    Result := TryFindMarkupCloser(THtmlMarkupKind.Comment, CommentCloser, FIndex + Length(CommentOpener), HtmlEnd);
+    Exit;
+  end;
+
+  if StartsWithAt(InstructionOpener, FIndex) then
+  begin
+    Result := TryFindMarkupCloser(THtmlMarkupKind.ProcessingInstruction, InstructionCloser,
+                                  FIndex + Length(InstructionOpener), HtmlEnd);
+    Exit;
+  end;
+
+  if StartsWithAt(CDataOpener, FIndex) then
+  begin
+    Result := TryFindMarkupCloser(THtmlMarkupKind.CData, CDataCloser, FIndex + Length(CDataOpener), HtmlEnd);
+    Exit;
+  end;
+
+  const NameStart = FIndex + Length(DeclarationOpener);
+  const IsDeclaration = StartsWithAt(DeclarationOpener, FIndex) and IsAsciiLetter(ContentCharAt(NameStart));
+  if IsDeclaration then
+  begin
+    Result := TryFindMarkupCloser(THtmlMarkupKind.Declaration, GreaterThan, NameStart + 1, HtmlEnd);
+    Exit;
+  end;
+
+  Result := False;
+end;
+
+function TInlineParser.StartsWithAt(const Fragment: string; const Index: Integer): Boolean;
+begin
+  const Fits = (Index + Length(Fragment) - 1 <= Length(FContent));
+
+  Result := Fits and (StrLComp(PChar(FContent) + Index - 1, PChar(Fragment), Length(Fragment)) = 0);
+end;
+
+function TInlineParser.TryFindMarkupCloser(const Kind: THtmlMarkupKind; const Closer: string;
+                                           const SearchFrom: Integer; out HtmlEnd: Integer): Boolean;
+begin
+  HtmlEnd := FIndex;
+
+  const MissingFrom = FMarkupCloserMissingFrom[Kind];
+  const IsKnownToBeMissing = (MissingFrom <> NoSearchRecorded) and (SearchFrom >= MissingFrom);
+  if IsKnownToBeMissing then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  const CloserStart = Pos(Closer, FContent, SearchFrom);
+
+  Result := (CloserStart > 0);
   if Result then
-    HtmlEnd := FIndex + MarkupMatch.Length;
+    HtmlEnd := CloserStart + Length(Closer)
+  else
+    FMarkupCloserMissingFrom[Kind] := SearchFrom;
+end;
+
+procedure TInlineParser.ForgetFailedSearches;
+begin
+  for var Kind := Low(THtmlMarkupKind) to High(THtmlMarkupKind) do
+  begin
+    FMarkupCloserMissingFrom[Kind] := NoSearchRecorded;
+  end;
+
+  for var DelimiterLength := Low(FMathCloserMissing) to High(FMathCloserMissing) do
+  begin
+    FMathCloserMissing[DelimiterLength].ContentStart := NoSearchRecorded;
+    FMathCloserMissing[DelimiterLength].Stop := NoSearchRecorded;
+  end;
+
+  FDeactivatedBracketCount := 0;
+  FRefusedDomainStart := NoSearchRecorded;
+  FRefusedDomainTailStart := NoSearchRecorded;
 end;
 
 // A bracketed autolink is its label between a pair of angle brackets, an
@@ -928,7 +1044,7 @@ end;
 
 procedure TInlineParser.AbandonBracket(const CloserPos: Integer);
 begin
-  FBrackets.Delete(FBrackets.Count - 1);
+  RemoveLastBracket;
   BufferText(CloseBracket, CloserPos, CloserPos + 1);
 end;
 
@@ -938,6 +1054,7 @@ end;
 procedure TInlineParser.AbandonAllBrackets(const CloserPos: Integer);
 begin
   FBrackets.Clear;
+  FDeactivatedBracketCount := 0;
   BufferText(CloseBracket, CloserPos, CloserPos + 1);
 end;
 
@@ -1066,7 +1183,7 @@ end;
 
 procedure TInlineParser.CloseBracketsAfterLink(const IsImage: Boolean);
 begin
-  FBrackets.Delete(FBrackets.Count - 1);
+  RemoveLastBracket;
 
   if IsImage then
     Exit;
@@ -1179,14 +1296,26 @@ begin
 end;
 
 // A link cannot hold a link, so a bracket opened before one no longer becomes
-// a link around it.
+// a link around it. The brackets a link before this one switched off are
+// skipped, which keeps a long row of open brackets in front of many links from
+// being walked once per link.
 procedure TInlineParser.DeactivateLinkBrackets;
 begin
-  for var Bracket in FBrackets do
+  for var Index := FDeactivatedBracketCount to FBrackets.Count - 1 do
   begin
+    const Bracket = FBrackets[Index];
+
     if not Bracket.IsImage then
       Bracket.Active := False;
   end;
+
+  FDeactivatedBracketCount := FBrackets.Count;
+end;
+
+procedure TInlineParser.RemoveLastBracket;
+begin
+  FBrackets.Delete(FBrackets.Count - 1);
+  FDeactivatedBracketCount := Min(FDeactivatedBracketCount, FBrackets.Count);
 end;
 
 // The target as a relative address and the heading as the anchor a table of
@@ -1523,6 +1652,18 @@ function TInlineParser.TryFindMathCloser(const ContentStart, DelimiterLength: In
                                          out ContentEnd: Integer): Boolean;
 begin
   ContentEnd := 0;
+
+  // An opener further on in a stretch that was searched before reads the same
+  // characters and finds no closer either.
+  const Missing = FMathCloserMissing[DelimiterLength];
+  const IsKnownToBeMissing = (Missing.ContentStart <> NoSearchRecorded) and (ContentStart >= Missing.ContentStart) and
+    (ContentStart <= Missing.Stop);
+  if IsKnownToBeMissing then
+  begin
+    Result := False;
+    Exit;
+  end;
+
   const AllowsLineBreaks = (DelimiterLength = MaxMathDelimiterLength);
   var Index := ContentStart;
 
@@ -1534,10 +1675,7 @@ begin
     // dollar formula also stays on its line.
     const BreaksInlineMath = (Current = Backtick) or ((Current = LineFeed) and (not AllowsLineBreaks));
     if BreaksInlineMath then
-    begin
-      Result := False;
-      Exit;
-    end;
+      Break;
 
     if Current = Backslash then
     begin
@@ -1565,6 +1703,8 @@ begin
     Inc(Index, RunLength);
   end;
 
+  FMathCloserMissing[DelimiterLength].ContentStart := ContentStart;
+  FMathCloserMissing[DelimiterLength].Stop := Index;
   Result := False;
 end;
 
@@ -1612,10 +1752,24 @@ end;
 
 function TInlineParser.TryScanAutolinkDomain(const StartIndex: Integer; out DomainEnd: Integer): Boolean;
 begin
+  DomainEnd := StartIndex;
+
+  // A start inside a domain that was refused for an underscore in one of its
+  // last two labels ends on the same two labels, so it is refused as well.
+  const IsInsideRefusedDomain = (FRefusedDomainStart <> NoSearchRecorded) and (StartIndex >= FRefusedDomainStart) and
+    (StartIndex <= FRefusedDomainTailStart);
+  if IsInsideRefusedDomain then
+  begin
+    Result := False;
+    Exit;
+  end;
+
   var Index := StartIndex;
   var DotCount := 0;
   var PreviousUnderscores := 0;
   var CurrentUnderscores := 0;
+  var PreviousLabelStart := StartIndex;
+  var CurrentLabelStart := StartIndex;
 
   while Index <= Length(FContent) do
   begin
@@ -1627,6 +1781,8 @@ begin
     begin
       PreviousUnderscores := CurrentUnderscores;
       CurrentUnderscores := 0;
+      PreviousLabelStart := CurrentLabelStart;
+      CurrentLabelStart := Index + 1;
       Inc(DotCount);
     end
     else if (not IsAsciiAlphaNumeric(Current)) and (Current <> '-') then
@@ -1636,7 +1792,15 @@ begin
   end;
 
   DomainEnd := Index;
-  Result := (Index > StartIndex) and (DotCount > 0) and (PreviousUnderscores = 0) and (CurrentUnderscores = 0);
+
+  const HasUnderscoreInLastLabels = (PreviousUnderscores > 0) or (CurrentUnderscores > 0);
+  if HasUnderscoreInLastLabels then
+  begin
+    FRefusedDomainStart := StartIndex;
+    FRefusedDomainTailStart := PreviousLabelStart;
+  end;
+
+  Result := (Index > StartIndex) and (DotCount > 0) and (not HasUnderscoreInLastLabels);
 end;
 
 function TInlineParser.ScanExtendedAutolinkEnd(const StartIndex: Integer): Integer;
@@ -1657,6 +1821,19 @@ function TInlineParser.ApplyExtendedAutolinkTrailing(const StartIndex, Candidate
 begin
   var EndIndex := CandidateEnd;
 
+  // Counted once: nothing but a closing parenthesis that is cut off below
+  // changes either number.
+  var Opens := 0;
+  var Closes := 0;
+
+  for var Index := StartIndex to CandidateEnd - 1 do
+  begin
+    if FContent[Index] = OpenParen then
+      Inc(Opens)
+    else if FContent[Index] = CloseParen then
+      Inc(Closes);
+  end;
+
   while EndIndex > StartIndex do
   begin
     const Current = FContent[EndIndex - 1];
@@ -1665,20 +1842,10 @@ begin
       Dec(EndIndex)
     else if Current = CloseParen then
     begin
-      var Opens := 0;
-      var Closes := 0;
-
-      for var Index := StartIndex to EndIndex - 1 do
-      begin
-        if FContent[Index] = OpenParen then
-          Inc(Opens)
-        else if FContent[Index] = CloseParen then
-          Inc(Closes);
-      end;
-
       if Closes <= Opens then
         Break;
 
+      Dec(Closes);
       Dec(EndIndex);
     end
     else if Current = ';' then

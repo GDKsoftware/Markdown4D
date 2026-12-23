@@ -47,6 +47,7 @@ type
         Url: string;
         MaxBytes: Integer;
         HopsLeft: Integer;
+        IsFile: Boolean;
       end;
     var
       FLifetime: IMarkdownViewerLifetime;
@@ -60,6 +61,7 @@ type
     procedure BeginDownload(const Pending: TPendingDownload);
     class function TryFetch(const Url: string; const MaxBytes: Integer;
       const Lifetime: IMarkdownViewerLifetime): TFetchResult;
+    class function ReadFileWithinBound(const FilePath: string; const MaxBytes: Integer): TFetchResult;
     class function IsRedirect(const StatusCode: Integer): Boolean;
     class function IsHttpAddress(const Url: string): Boolean;
     class function ResolvedLocation(const BaseUrl, Location: string): string;
@@ -72,6 +74,10 @@ type
       const OnFailed: TMarkdownImageDownloadFailed);
     destructor Destroy; override;
     procedure Download(const Source, Url: string; const MaxBytes: Integer = 0);
+    // Reads a file away from the calling thread and reports it the way a
+    // download is reported. For a path on another machine, where opening the
+    // file can wait on the network for as long as a download can.
+    procedure ReadFile(const Source, FilePath: string; const MaxBytes: Integer);
     procedure CancelPending;
     // Left unassigned, a redirect is followed as long as it stays on http or
     // https. Assign it to keep the host's own judgement in charge of every hop.
@@ -85,7 +91,8 @@ uses
   System.Threading,
   System.Net.URLClient,
   System.Net.HttpClient,
-  Markdown4D.Defines;
+  Markdown4D.Defines,
+  Markdown4D.Viewer.Shared;
 
 constructor TMarkdownImageDownloader.Create(const OnCompleted: TMarkdownImageDownloadCompleted;
   const OnFailed: TMarkdownImageDownloadFailed);
@@ -118,6 +125,18 @@ begin
   PumpQueue;
 end;
 
+procedure TMarkdownImageDownloader.ReadFile(const Source, FilePath: string; const MaxBytes: Integer);
+begin
+  var Pending := Default(TPendingDownload);
+  Pending.Source := Source;
+  Pending.Url := FilePath;
+  Pending.MaxBytes := MaxBytes;
+  Pending.IsFile := True;
+  FQueue.Enqueue(Pending);
+
+  PumpQueue;
+end;
+
 procedure TMarkdownImageDownloader.CancelPending;
 begin
   Inc(FGeneration);
@@ -145,7 +164,10 @@ begin
       var Fetch := Default(TFetchResult);
       Fetch.Status := TFetchStatus.Failed;
       try
-        Fetch := TryFetch(Request.Url, Request.MaxBytes, Lifetime);
+        if Request.IsFile then
+          Fetch := ReadFileWithinBound(Request.Url, Request.MaxBytes)
+        else
+          Fetch := TryFetch(Request.Url, Request.MaxBytes, Lifetime);
       finally
         // The result has to be reported even when the fetch failed in a way
         // TryFetch does not handle, otherwise the active count never drops and
@@ -220,6 +242,16 @@ begin
       Result.Status := TFetchStatus.Failed;
     end;
   end;
+end;
+
+class function TMarkdownImageDownloader.ReadFileWithinBound(const FilePath: string; const MaxBytes: Integer): TFetchResult;
+begin
+  Result := Default(TFetchResult);
+  Result.Status := TFetchStatus.Failed;
+
+  const WasRead = TMarkdownViewerShared.TryReadImageFile(FilePath, MaxBytes, Result.Data);
+  if WasRead then
+    Result.Status := TFetchStatus.Succeeded;
 end;
 
 class function TMarkdownImageDownloader.IsRedirect(const StatusCode: Integer): Boolean;

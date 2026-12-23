@@ -29,6 +29,9 @@ type
 
 implementation
 
+uses
+  Markdown4D.Image.Header;
+
 class procedure TMarkdownImageDecoding.RegisterDecoder(const Decoder: TMarkdownImageDecoder);
 begin
   FDecoder := Decoder;
@@ -44,6 +47,12 @@ begin
   Raster := Default(TMarkdownPixelRaster);
 
   if (not Assigned(FDecoder)) or (Length(Data) = 0) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  if not TMarkdownImageHeader.FitsThePixelLimit(Data) then
   begin
     Result := False;
     Exit;

@@ -75,7 +75,9 @@ nest `MaxNestingDepth` (100, unit `Markdown4D.Defines`) deep, and so do
 emphasis, links and images inside one block; markers past that depth stay
 text. A GFM table row shorter than its header is filled out with empty cells,
 up to 524,288 such cells per table, after which that table ends and the
-remaining rows are ordinary text.
+remaining rows are ordinary text. The destination of an inline link or a link
+reference definition nests its parentheses 32 deep, as the reference
+implementation of CommonMark does; a deeper one is not a destination.
 
 `ToHtml(Document)` renders a document you parsed or built in code the same safe
 way, with the GFM renderer hooks, so task list checkboxes and strikethrough are
@@ -983,7 +985,7 @@ Unit `Markdown4D.Viewer.ImageSettings`, republished by both viewer units.
 |----------|---------|-------|
 | `BaseUrl` | `''` | Resolves relative image destinations |
 | `AllowRemote` | `True` | Whether `http(s)` destinations may be fetched at all |
-| `MaxBytes` | 8 MB | Upper bound on one downloaded image; `0` removes the bound |
+| `MaxBytes` | 8 MB | Upper bound on one image, downloaded or read from a file; `0` removes the bound |
 | `RestrictToDocumentFolder` | `False` | Keeps every image path inside the document's own folder, or inside `BaseUrl` when the text did not come from a file |
 | `AllowNetworkPaths` | `False` | Whether a path may name another machine or a device, such as `\\server\share\logo.png` |
 
@@ -1005,7 +1007,16 @@ machine as the signed-in user as soon as a path on it is looked at, so a path
 that names one (`\\server\share\...`, `//server/share/...`, or one of the
 `\\?\` and `\\.\` forms) is not opened unless `AllowNetworkPaths` is set.
 The folder of a document loaded from a share, and a `BaseUrl` on a share, stay
-readable either way: the application named those itself.
+readable either way: the application named those itself. A file on another
+machine is read in the background and arrives like a downloaded image, so a
+share that answers slowly does not hold up the application. A file on this
+machine is read while the document is laid out, so its size is known at once.
+
+An image larger than `MaxBytes` is shown as its alternative text, and so is a
+PNG, JPEG, GIF or BMP whose header announces more pixels than
+`TMarkdownPixelRaster.MaxPixels` (64 million): the size is read from the
+header, before anything is decoded. The kind of image is taken from its
+content, not from the extension of the file.
 
 With `RestrictToDocumentFolder` set, a path is compared after `..`, doubled
 separators and forward slashes are resolved, and an absolute path elsewhere is
@@ -1215,7 +1226,11 @@ image pointing outside the document, and any filter primitive not in that list.
 The same goes for a document whose canvas, pattern tile, mask or filter layer
 would hold more than `TMarkdownPixelRaster.MaxPixels` pixels (64 million):
 `TMarkdownPixelRaster.Create` raises `EMarkdownRasterTooLarge` for such a size,
-and the engine reports False.
+and the engine reports False. A document is also refused when it draws more
+than 500,000 elements counting every `use` of a shape, nests its elements more
+than 500 deep, or asks for clip, mask and filter layers that together hold more
+than sixteen times `MaxPixels` pixels. A blur wider than a standard
+deviation of 500 is drawn as one of 500.
 
 Two units underneath are useful on their own. `Markdown4D.Image.Rasterizer`
 fills polygons with anti-aliasing, one colour or a gradient or a tile, held

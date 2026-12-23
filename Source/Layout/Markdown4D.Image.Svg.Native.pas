@@ -179,6 +179,12 @@ type
     class function Read(const Element: TSvgXmlElement; const Parent: TSvgStyle): TSvgStyle; static;
   end;
 
+  // Where the markup of one element sits in the document.
+  TSvgMarkupRange = record
+    Start: Integer;
+    Length: Integer;
+  end;
+
   TSvgFrame = record
     Matrix: TSvgMatrix;
     Style: TSvgStyle;
@@ -196,6 +202,15 @@ type
       // A reference pointing back at what already contains it would go on for
       // ever, so the nesting is bounded.
       MaxFragmentDepth = 8;
+      // The bounds below keep the work one drawing can ask for in proportion
+      // to what a drawing needs. A reference may be drawn any number of times
+      // and may hold references itself, so the elements drawn are counted
+      // across all of them.
+      MaxDrawnElements = 500000;
+      MaxElementDepth = 500;
+      // Pixels of every raster and mask made beside the canvas, added up over
+      // the drawing: layers for filters, masks, clip paths and pattern tiles.
+      MaxLayerPixels = Int64(16) * TMarkdownPixelRaster.MaxPixels;
       RadiansPerDegree = Pi / 180;
       OpaqueAlpha = $FF000000;
       SkippedElements: array[0..6] of string = ('defs', 'clippath', MaskElement, 'marker', FilterElement,
@@ -206,9 +221,14 @@ type
       FGradients: TDictionary<string, TSvgGradient>;
       FClipPaths: TDictionary<string, TArray<TSvgSubPath>>;
       FFilters: TDictionary<string, TSvgFilter>;
-      // The markup of every element carrying an id, so a reference to it can be
-      // drawn again wherever it is pointed at.
-      FDefinitions: TDictionary<string, string>;
+      // Where the markup of every element carrying an id sits in FSource, so
+      // a reference to it can be drawn again wherever it is pointed at. Held
+      // as a range because elements with an id nest, and a copy of each would
+      // repeat the innermost one at every level.
+      FDefinitions: TDictionary<string, TSvgMarkupRange>;
+      FSource: string;
+      FDrawnElements: Integer;
+      FLayerPixels: Int64;
       FFragmentDepth: Integer;
       // Layers a filtered element is drawn into, and the filter waiting to be
       // applied to each of them when it closes.
@@ -246,6 +266,12 @@ type
     function TryTilePaint(const Reference: string; const Contours: TArray<TArray<TLayoutPointF>>;
       const Matrix: TSvgMatrix; out Paint: TMarkdownPaint): Boolean;
     procedure CollectMarkup(const Svg: string);
+    procedure RememberDefinition(const Identifier: string; const Start, Stop: Integer);
+    function TryGetDefinition(const Reference: string; out Markup: string): Boolean;
+    procedure CountDrawnElement;
+    procedure GuardElementDepth(const Depth: Integer);
+    procedure ChargeLayerPixels(const Width, Height: Integer);
+    function NewLayerRaster(const Width, Height: Integer): TMarkdownPixelRaster;
     class function InnerMarkup(const Markup: string): string; static;
     procedure BeginLayer(const Filter: TSvgFilter);
     procedure EndLayer;
@@ -743,7 +769,7 @@ begin
   FGradients := TDictionary<string, TSvgGradient>.Create;
   FClipPaths := TDictionary<string, TArray<TSvgSubPath>>.Create;
   FFilters := TDictionary<string, TSvgFilter>.Create;
-  FDefinitions := TDictionary<string, string>.Create;
+  FDefinitions := TDictionary<string, TSvgMarkupRange>.Create;
 end;
 
 destructor TNativeSvgRenderer.Destroy;
@@ -1301,7 +1327,7 @@ begin
   Paint := Default(TMarkdownPaint);
 
   var Definition := '';
-  if not FDefinitions.TryGetValue(Reference, Definition) then
+  if not TryGetDefinition(Reference, Definition) then
   begin
     Result := False;
     Exit;
@@ -1379,7 +1405,7 @@ begin
   end;
 
   const Beneath = FRaster;
-  FRaster := TMarkdownPixelRaster.Create(PixelWidth, PixelHeight);
+  FRaster := NewLayerRaster(PixelWidth, PixelHeight);
   var Tile: TMarkdownPixelRaster;
   try
     var Cell := Default(TSvgFrame);
@@ -1478,6 +1504,7 @@ begin
   if Length(Contours) = 0 then
     Exit;
 
+  ChargeLayerPixels(FRaster.Width, FRaster.Height);
   const Coverage = TMarkdownPolygonRasterizer.CoverageOf(Contours, FRaster.Width, FRaster.Height,
     TMarkdownFillRule.NonZero);
 
@@ -1543,6 +1570,8 @@ begin
       end;
 
       Inc(FDepth);
+      GuardElementDepth(FDepth);
+      CountDrawnElement;
 
       if FSkipping then
       begin
@@ -1617,7 +1646,7 @@ begin
     Reference := Copy(Reference, 2, MaxInt);
 
   var Markup := '';
-  if (Reference = '') or (not FDefinitions.TryGetValue(Reference, Markup)) then
+  if (Reference = '') or (not TryGetDefinition(Reference, Markup)) then
     Exit;
 
   var Left: Single;
@@ -1661,7 +1690,7 @@ begin
   Result := Parent;
 
   var Definition := '';
-  if not FDefinitions.TryGetValue(Reference, Definition) then
+  if not TryGetDefinition(Reference, Definition) then
     Exit;
 
   const Markup = InnerMarkup(Definition);
@@ -1669,7 +1698,7 @@ begin
     Exit;
 
   const Beneath = FRaster;
-  FRaster := TMarkdownPixelRaster.Create(Beneath.Width, Beneath.Height);
+  FRaster := NewLayerRaster(Beneath.Width, Beneath.Height);
   var Painted: TMarkdownPixelRaster;
   try
     var Frameless := Frame;
@@ -1707,6 +1736,8 @@ end;
 // may appear before or after the definition itself.
 procedure TNativeSvgRenderer.CollectMarkup(const Svg: string);
 begin
+  FSource := Svg;
+
   const Scanner = TSvgXmlScanner.Create(Svg);
   try
     var Pending: TArray<string> := nil;
@@ -1723,8 +1754,7 @@ begin
 
         while (Length(Depths) > 0) and (Depths[High(Depths)] > Depth) do
         begin
-          FDefinitions.AddOrSetValue(Pending[High(Pending)],
-            Copy(Svg, Starts[High(Starts)], Element.Stop - Starts[High(Starts)]));
+          RememberDefinition(Pending[High(Pending)], Starts[High(Starts)], Element.Stop);
 
           SetLength(Pending, Length(Pending) - 1);
           SetLength(Starts, Length(Starts) - 1);
@@ -1735,12 +1765,13 @@ begin
       end;
 
       Inc(Depth);
+      GuardElementDepth(Depth);
 
       const Identifier = Element.Attribute(IdAttribute);
       if Identifier <> '' then
       begin
         if Element.IsSelfClosing then
-          FDefinitions.AddOrSetValue(Identifier, Copy(Svg, Element.Start, Element.Stop - Element.Start))
+          RememberDefinition(Identifier, Element.Start, Element.Stop)
         else
         begin
           Pending := Pending + [Identifier];
@@ -1757,6 +1788,58 @@ begin
   end;
 end;
 
+procedure TNativeSvgRenderer.RememberDefinition(const Identifier: string; const Start, Stop: Integer);
+begin
+  var Range: TSvgMarkupRange;
+  Range.Start := Start;
+  Range.Length := Stop - Start;
+
+  FDefinitions.AddOrSetValue(Identifier, Range);
+end;
+
+function TNativeSvgRenderer.TryGetDefinition(const Reference: string; out Markup: string): Boolean;
+begin
+  var Range: TSvgMarkupRange;
+  Result := FDefinitions.TryGetValue(Reference, Range);
+
+  if Result then
+    Markup := Copy(FSource, Range.Start, Range.Length)
+  else
+    Markup := '';
+end;
+
+procedure TNativeSvgRenderer.CountDrawnElement;
+begin
+  Inc(FDrawnElements);
+
+  const DrawsTooMuch = (FDrawnElements > MaxDrawnElements);
+  if DrawsTooMuch then
+    raise ESvgUnsupported.CreateFmt('more than %d elements to draw', [MaxDrawnElements]);
+end;
+
+procedure TNativeSvgRenderer.GuardElementDepth(const Depth: Integer);
+begin
+  const IsTooDeep = (Depth > MaxElementDepth);
+  if IsTooDeep then
+    raise ESvgUnsupported.CreateFmt('elements nested more than %d deep', [MaxElementDepth]);
+end;
+
+procedure TNativeSvgRenderer.ChargeLayerPixels(const Width, Height: Integer);
+begin
+  FLayerPixels := FLayerPixels + Int64(Width) * Height;
+
+  const AsksTooMuch = (FLayerPixels > MaxLayerPixels);
+  if AsksTooMuch then
+    raise ESvgUnsupported.Create('too many layers for the size of the drawing');
+end;
+
+function TNativeSvgRenderer.NewLayerRaster(const Width, Height: Integer): TMarkdownPixelRaster;
+begin
+  ChargeLayerPixels(Width, Height);
+
+  Result := TMarkdownPixelRaster.Create(Width, Height);
+end;
+
 // A filtered element is drawn on a layer of its own, so the filter has
 // something to work on that holds nothing but that element.
 procedure TNativeSvgRenderer.BeginLayer(const Filter: TSvgFilter);
@@ -1765,7 +1848,7 @@ begin
   FPendingFilters := FPendingFilters + [Filter];
   FLayerDepths := FLayerDepths + [FDepth];
 
-  FRaster := TMarkdownPixelRaster.Create(FRaster.Width, FRaster.Height);
+  FRaster := NewLayerRaster(FRaster.Width, FRaster.Height);
 end;
 
 procedure TNativeSvgRenderer.EndLayer;
@@ -1811,6 +1894,9 @@ begin
 
     for var Step in Filter do
     begin
+      // Every step passes over a raster the size of the canvas.
+      ChargeLayerPixels(Source.Width, Source.Height);
+
       var Input := Current;
       if (Step.Input <> '') and (not Named.TryGetValue(Step.Input, Input)) then
         Input := Current;

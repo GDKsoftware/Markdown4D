@@ -55,6 +55,7 @@ uses
   Markdown4D.Fmx.AutoScroll,
   Markdown4D.Viewer.ContextMenu,
   Markdown4D.Viewer.ImageDownloader,
+  Markdown4D.Image.Header,
   Markdown4D.Viewer.ImageSettings,
   Markdown4D.Viewer.Lifetime,
   Markdown4D.Viewer.ScrollBar,
@@ -225,8 +226,10 @@ type
     function TryResolveImageThroughEvent(const Source, Url: string): Boolean;
     function AllowsRemoteImage(const Url: string): Boolean;
     procedure LoadLocalImage(const Source, FilePath: string);
+    procedure ApplyImageData(const Source: string; const Data: TBytes);
     procedure HandleImageDataArrived(const Source: string; const Data: TBytes);
     function TryLoadSvg(const Source: string; const Data: TBytes): Boolean;
+    class function TryCopyRasterToBitmap(const Raster: TMarkdownSvgRaster; const Bitmap: TBitmap): Boolean; static;
     procedure HandleImageDownloadFailed(const Source: string);
     procedure ApplyLoadedBitmap(const Source: string; const Bitmap: TBitmap);
     procedure ApplyFailedImage(const Source: string);
@@ -1830,58 +1833,46 @@ end;
 
 procedure TMarkdownViewer.LoadLocalImage(const Source, FilePath: string);
 begin
-  if not TFile.Exists(FilePath) then
+  // Opening a file on another machine can wait on the network for minutes, so
+  // that read happens away from this thread and arrives like a download. A
+  // file on this machine is read here, which keeps its size known to the
+  // layout as soon as the text is set.
+  if TMarkdownViewerShared.IsNetworkPath(FilePath) then
+  begin
+    FRequestedImageSources.Add(Source, True);
+    FImageDownloader.ReadFile(Source, FilePath, FImages.MaxBytes);
+    Exit;
+  end;
+
+  var FileData: TBytes;
+  if not TMarkdownViewerShared.TryReadImageFile(FilePath, FImages.MaxBytes, FileData) then
   begin
     ApplyFailedImage(Source);
     Exit;
   end;
 
-  if TMarkdownSvgSupport.IsAvailable then
-  begin
-    var FileData: TBytes;
-    if not TMarkdownViewerShared.TryReadImageFile(FilePath, FileData) then
-    begin
-      ApplyFailedImage(Source);
-      Exit;
-    end;
-
-    if TMarkdownSvgSupport.LooksLikeSvg(FileData) then
-    begin
-      if not TryLoadSvg(Source, FileData) then
-        ApplyFailedImage(Source);
-      Exit;
-    end;
-  end;
-
-  const Bitmap = TBitmap.Create;
-  try
-    try
-      Bitmap.LoadFromFile(FilePath);
-    except
-      // The bitmap codec manager picks a different decoder per platform and
-      // format, and a corrupt file can fail before EBitmapLoadingFailed is
-      // even reached, so no single specific exception covers every case here.
-      on Exception do
-      begin
-        ApplyFailedImage(Source);
-        Exit;
-      end;
-    end;
-
-    ApplyLoadedBitmap(Source, Bitmap);
-  finally
-    Bitmap.Free;
-  end;
+  ApplyImageData(Source, FileData);
 end;
 
 procedure TMarkdownViewer.HandleImageDataArrived(const Source: string; const Data: TBytes);
 begin
   FRequestedImageSources.Remove(Source);
 
+  ApplyImageData(Source, Data);
+end;
+
+procedure TMarkdownViewer.ApplyImageData(const Source: string; const Data: TBytes);
+begin
   if TMarkdownSvgSupport.IsAvailable and TMarkdownSvgSupport.LooksLikeSvg(Data) then
   begin
     if not TryLoadSvg(Source, Data) then
       ApplyFailedImage(Source);
+    Exit;
+  end;
+
+  if not TMarkdownImageHeader.FitsThePixelLimit(Data) then
+  begin
+    ApplyFailedImage(Source);
     Exit;
   end;
 
@@ -1892,8 +1883,9 @@ begin
       try
         Bitmap.LoadFromStream(Stream);
       except
-        // Same reasoning as LoadLocalImage: a downloaded image is an outside
-        // boundary decoded through the same per-platform codec manager.
+        // The bitmap codec manager picks a different decoder per platform and
+        // format, and corrupt data can fail before EBitmapLoadingFailed is
+        // even reached, so no single specific exception covers every case here.
         on Exception do
         begin
           ApplyFailedImage(Source);
@@ -1927,28 +1919,52 @@ begin
 
   const Bitmap = TBitmap.Create;
   try
-    Bitmap.SetSize(Raster.Width, Raster.Height);
+    var WasCopied: Boolean;
+    try
+      WasCopied := TryCopyRasterToBitmap(Raster, Bitmap);
+    except
+      // The canvas behind a bitmap differs per platform and each reports
+      // running out of room for one through an exception of its own. That
+      // is one image that does not appear, not an error for whoever set the
+      // text.
+      on Exception do
+        WasCopied := False;
+    end;
 
-    var BitmapData: TBitmapData;
-    if not Bitmap.Map(TMapAccess.Write, BitmapData) then
+    if not WasCopied then
     begin
       Result := False;
       Exit;
-    end;
-    try
-      const RowBytes = Raster.Width * 4;
-      for var Row := 0 to Raster.Height - 1 do
-      begin
-        const DestRow: PByte = BitmapData.GetScanline(Row);
-        System.Move(Raster.Pixels[Row * RowBytes], DestRow^, RowBytes);
-      end;
-    finally
-      Bitmap.Unmap(BitmapData);
     end;
 
     ApplyLoadedBitmap(Source, Bitmap);
   finally
     Bitmap.Free;
+  end;
+
+  Result := True;
+end;
+
+class function TMarkdownViewer.TryCopyRasterToBitmap(const Raster: TMarkdownSvgRaster; const Bitmap: TBitmap): Boolean;
+begin
+  Bitmap.SetSize(Raster.Width, Raster.Height);
+
+  var BitmapData: TBitmapData;
+  if not Bitmap.Map(TMapAccess.Write, BitmapData) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  try
+    const RowBytes = Raster.Width * 4;
+    for var Row := 0 to Raster.Height - 1 do
+    begin
+      const DestRow: PByte = BitmapData.GetScanline(Row);
+      System.Move(Raster.Pixels[Row * RowBytes], DestRow^, RowBytes);
+    end;
+  finally
+    Bitmap.Unmap(BitmapData);
   end;
 
   Result := True;
