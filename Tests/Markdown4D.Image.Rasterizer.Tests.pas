@@ -172,11 +172,11 @@ end;
 // More crossings on one scanline than are sorted by insertion, and not in
 // order from left to right.
 procedure TMarkdownPolygonRasterizerTests.Fill_ManyStripesInMixedOrder_CoversEveryStripeAndNoGap;
-const
-  StripeCount = 40;
-  StripeStep = 7;
-  StripedWidth = 2 * StripeCount;
 begin
+  const StripeCount = 40;
+  const StripeStep = 7;
+  const StripedWidth = 2 * StripeCount;
+
   var Stripes: TArray<TArray<TLayoutPointF>>;
   SetLength(Stripes, StripeCount);
   for var Index := 0 to StripeCount - 1 do

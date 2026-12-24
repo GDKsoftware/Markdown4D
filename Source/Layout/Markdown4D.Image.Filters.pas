@@ -22,7 +22,7 @@ type
   TMarkdownRasterFilters = class
   private
     const
-      BytesPerPixel = 4;
+      BytesPerPixel = TMarkdownPixelRaster.BytesPerPixel;
       OpaqueAlpha = 255;
       // The specification's own conversion from a standard deviation to the
       // three box widths that approximate it.

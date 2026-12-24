@@ -33,13 +33,6 @@ type
         + 'dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[123456]|head|header|hr|'
         + 'html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|'
         + 'summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul';
-      TagNamePattern = '[A-Za-z][A-Za-z0-9-]*';
-      AttributeNamePattern = '[a-zA-Z_:][a-zA-Z0-9:._-]*';
-      AttributeValuePattern = '(?:[^"''=<>`\x00-\x20]+|''[^'']*''|"[^"]*")';
-      AttributeValueSpecPattern = '\s*=\s*' + AttributeValuePattern;
-      AttributePattern = '\s+' + AttributeNamePattern + '(?:' + AttributeValueSpecPattern + ')?';
-      OpenTagPattern = '<' + TagNamePattern + '(?:' + AttributePattern + ')*\s*/?>';
-      CloseTagPattern = '</' + TagNamePattern + '\s*>';
     var
       FOpenPatterns: array[FirstKind..LastPatternKind] of TRegEx;
       FClosePatterns: array[FirstKind..LastLineTerminatedKind] of TRegEx;
@@ -48,18 +41,19 @@ type
 
   public
     const
-      // No longer used by the parser, which reads tags with THtmlTagScanner.
-      // Kept for code that built its own expressions from them; the message of a
-      // deprecation has to be a literal, hence its repetition. Matching a long
-      // tag with OpenTag costs the regular expression engine stack for every
-      // attribute.
-      TagName = TagNamePattern deprecated 'Use THtmlTagScanner';
-      AttributeName = AttributeNamePattern deprecated 'Use THtmlTagScanner';
-      AttributeValue = AttributeValuePattern deprecated 'Use THtmlTagScanner';
-      AttributeValueSpec = AttributeValueSpecPattern deprecated 'Use THtmlTagScanner';
-      Attribute = AttributePattern deprecated 'Use THtmlTagScanner';
-      OpenTag = OpenTagPattern deprecated 'Use THtmlTagScanner';
-      CloseTag = CloseTagPattern deprecated 'Use THtmlTagScanner';
+      // For code that builds its own expressions; the parser reads tags with
+      // THtmlTagScanner. The message of a deprecation has to be a literal,
+      // hence its repetition. Each is built from the ones before it, which
+      // the compiler would report as a use of them.
+      {$WARN SYMBOL_DEPRECATED OFF}
+      TagName = '[A-Za-z][A-Za-z0-9-]*' deprecated 'Use THtmlTagScanner';
+      AttributeName = '[a-zA-Z_:][a-zA-Z0-9:._-]*' deprecated 'Use THtmlTagScanner';
+      AttributeValue = '(?:[^"''=<>`\x00-\x20]+|''[^'']*''|"[^"]*")' deprecated 'Use THtmlTagScanner';
+      AttributeValueSpec = '\s*=\s*' + AttributeValue deprecated 'Use THtmlTagScanner';
+      Attribute = '\s+' + AttributeName + '(?:' + AttributeValueSpec + ')?' deprecated 'Use THtmlTagScanner';
+      OpenTag = '<' + TagName + '(?:' + Attribute + ')*\s*/?>' deprecated 'Use THtmlTagScanner';
+      CloseTag = '</' + TagName + '\s*>' deprecated 'Use THtmlTagScanner';
+      {$WARN SYMBOL_DEPRECATED DEFAULT}
     class function EndsAtBlankLine(const Kind: THtmlBlockKind): Boolean;
     constructor Create;
     function TryMatchStart(const LineRest: string; const AllowInterruptingKind: Boolean; out Kind: THtmlBlockKind): Boolean;

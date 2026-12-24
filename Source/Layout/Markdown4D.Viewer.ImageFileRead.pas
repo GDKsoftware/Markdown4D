@@ -22,9 +22,10 @@ type
 
   IMarkdownImageFileRead = interface
     ['{5B0E6C0D-6C0B-4B43-9E0E-6B1B4F5D2A91}']
-    // Breaks off the read when it is waiting on the system. Without effect
-    // once the read has ended, and on a platform that cannot break one off.
-    procedure Cancel;
+    // Breaks off the read when it is waiting on the system. False when there
+    // is nothing to break off: the read has ended, or the platform cannot
+    // break one off.
+    function Cancel: Boolean;
     function IsFinished: Boolean;
   end;
 
@@ -44,7 +45,7 @@ type
 
     destructor Destroy; override;
 
-    procedure Cancel;
+    function Cancel: Boolean;
     function IsFinished: Boolean;
   end;
 
@@ -113,12 +114,14 @@ begin
   end;
 end;
 
-procedure TMarkdownImageFileRead.Cancel;
+function TMarkdownImageFileRead.Cancel: Boolean;
 begin
 {$IFDEF MSWINDOWS}
-  const CanCancel = (FThreadHandle <> 0) and (not IsFinished);
-  if CanCancel then
+  Result := (FThreadHandle <> 0) and (not IsFinished);
+  if Result then
     CancelSynchronousIo(FThreadHandle);
+{$ELSE}
+  Result := False;
 {$ENDIF}
 end;
 

@@ -15,9 +15,7 @@ type
       SingleQuote = '''';
       MaxLabelUnits = 1000;
       // A destination nests its parentheses this deep at most, the bound the
-      // reference implementation of CommonMark keeps. Without one every
-      // bracket in front of a run of opening parentheses reads on to the end
-      // of the paragraph.
+      // reference implementation of CommonMark keeps.
       MaxDestinationParenDepth = 32;
     var
       FContent: string;

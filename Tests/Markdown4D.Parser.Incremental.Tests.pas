@@ -216,7 +216,9 @@ begin
   const Builder = TStringBuilder.Create;
   try
     for var Index := 1 to ParagraphCount do
-      Builder.Append(Word).Append(' ').Append(Index).Append(' of a document that is long enough for several segments.'#10#10);
+    begin
+      Builder.AppendFormat('%s %d of a document that is long enough for several segments.'#10#10, [Word, Index]);
+    end;
 
     Result := Builder.ToString;
   finally

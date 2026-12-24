@@ -45,6 +45,13 @@ type
     procedure Detection_FlowchartEdgesAroundTheMaximum_DecideWhetherItIsADiagram(const EdgeCount: Integer; const ExpectedDiagram: Boolean);
 
     [Test]
+    [TestCase('Messages at the maximum', '2000,2,True')]
+    [TestCase('One message too many', '2001,2,False')]
+    [TestCase('Participants at the maximum', '1,500,True')]
+    [TestCase('One participant too many', '1,501,False')]
+    procedure Detection_SequenceSizeAroundTheMaximum_DecidesWhetherItIsADiagram(const MessageCount, ParticipantCount: Integer; const ExpectedDiagram: Boolean);
+
+    [Test]
     procedure Model_ResolvesSequenceParticipants;
 
     [Test]
@@ -169,6 +176,31 @@ begin
 
   var Model: IMermaidModel;
   Assert.AreEqual(ExpectedDiagram, TMermaidExtension.TryParse(Code, Model));
+end;
+
+procedure TMermaidExtensionTests.Detection_SequenceSizeAroundTheMaximum_DecidesWhetherItIsADiagram(const MessageCount,
+  ParticipantCount: Integer; const ExpectedDiagram: Boolean);
+begin
+  const Source = TStringBuilder.Create;
+  try
+    Source.Append('```mermaid'#10'sequenceDiagram');
+    for var Index := 1 to ParticipantCount do
+    begin
+      Source.AppendFormat(#10'  participant P%d', [Index]);
+    end;
+    Source.Append(DupeString(#10'  P1->>P2: hello', MessageCount));
+    Source.Append(#10'```');
+
+    const Document = MermaidPipeline.Parse(Source.ToString);
+
+    var Code: IMarkdownCodeBlock;
+    Assert.IsTrue(TMarkdownTestPipelineHelpers.FindFirstCodeBlock(Document, Code));
+
+    var Model: IMermaidModel;
+    Assert.AreEqual(ExpectedDiagram, TMermaidExtension.TryParse(Code, Model));
+  finally
+    Source.Free;
+  end;
 end;
 
 procedure TMermaidExtensionTests.Model_ResolvesSequenceParticipants;

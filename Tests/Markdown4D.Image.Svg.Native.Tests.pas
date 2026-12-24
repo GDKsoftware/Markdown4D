@@ -101,6 +101,7 @@ type
     [Test]
     procedure Rasterize_BlurWithAnEnormousDeviation_IsDrawn;
 
+    [Test]
     [TestCase('Not a number', 'NaN')]
     [TestCase('Without end', 'INF')]
     procedure Rasterize_CoordinateThatIsNoPlace_DrawsTheOtherShapes(const Coordinate: string);

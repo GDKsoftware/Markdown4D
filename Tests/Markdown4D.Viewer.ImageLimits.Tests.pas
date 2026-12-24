@@ -42,6 +42,7 @@ type
     function ImageWidths(const Viewer: TMarkdownViewer): TArray<Single>;
     procedure CountImagesLoaded(Sender: TObject);
     procedure WaitForImagesLoaded;
+    procedure WaitUntilNothingIsPending(const Viewer: TMarkdownViewer);
     function NewHostedViewer: TMarkdownViewer;
     function ImageWidthOf(const FileName: string; const MaxBytes: Integer): Single;
     function WritePng(const Width, Height: Integer): Int64;
@@ -108,6 +109,8 @@ type
     procedure LocalImages_ReadWhileTheTextIsSet_LeaveNothingPending;
     [Test]
     procedure LocalImages_ReadInBackground_ArriveLaterAndAreAnnouncedOnce;
+    [Test]
+    procedure ImagesLoaded_TextSetWhileTheAnnouncementWaits_IsNotRaisedForTheNewText;
 
     [Test]
     [TestCase('A file that exists', 'picture.png,True')]
@@ -450,9 +453,10 @@ begin
   begin
     Sleep(PumpMilliseconds);
   end;
-  FileRead.Cancel;
+  const HadSomethingToBreakOff = FileRead.Cancel;
 
   Assert.IsTrue(FileRead.IsFinished);
+  Assert.IsFalse(HadSomethingToBreakOff, 'A read that has ended leaves nothing to break off');
   Assert.AreEqual(ExpectedRead, WasFileRead);
   if ExpectedRead then
     Assert.AreEqual(Integer(FileSize), ReadLength)
@@ -497,6 +501,18 @@ begin
   end;
 
   CheckSynchronize(PumpMilliseconds);
+end;
+
+// Stops right after the turn that handed over the last image. With one image
+// that is before the turn that announces it.
+procedure TViewerImageLimitsTests.WaitUntilNothingIsPending(const Viewer: TMarkdownViewer);
+begin
+  const Watch = TStopwatch.StartNew;
+
+  while (Viewer.PendingImageCount > 0) and (Watch.ElapsedMilliseconds < ArrivalTimeoutMilliseconds) do
+  begin
+    CheckSynchronize(PumpMilliseconds);
+  end;
 end;
 
 procedure TViewerImageLimitsTests.LocalImages_ReadWhileTheTextIsSet_AreLaidOutOnce;
@@ -546,6 +562,26 @@ begin
   begin
     Assert.AreEqual<Single>(SmallWidth, Width);
   end;
+end;
+
+procedure TViewerImageLimitsTests.ImagesLoaded_TextSetWhileTheAnnouncementWaits_IsNotRaisedForTheNewText;
+begin
+  WritePng(SmallWidth, SmallHeight);
+  const Viewer = NewHostedViewer;
+  Viewer.Images.LoadFilesInBackground := True;
+  Viewer.OnImagesLoaded := CountImagesLoaded;
+  Viewer.Text := Format(ImageMarkdownFormat, [TPath.Combine(FFolder, ImageFileName).Replace('\', '/')]);
+  WaitUntilNothingIsPending(Viewer);
+  const AnnouncedBeforeTheNewText = FImagesLoadedCount;
+
+  Viewer.Text := 'A text without images.';
+  const PendingAfterTheNewText = Viewer.PendingImageCount;
+  CheckSynchronize(PumpMilliseconds);
+  CheckSynchronize(PumpMilliseconds);
+
+  Assert.AreEqual(0, AnnouncedBeforeTheNewText, 'The announcement of the first text is still waiting when the second is set');
+  Assert.AreEqual(0, PendingAfterTheNewText);
+  Assert.AreEqual(0, FImagesLoadedCount, 'A text that had nothing to wait for is not announced');
 end;
 
 end.

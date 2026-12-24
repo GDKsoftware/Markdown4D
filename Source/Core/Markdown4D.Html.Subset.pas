@@ -474,8 +474,6 @@ begin
   ReadRawUntil(ClosingTag);
 end;
 
-// The lower-cased source from here up to the closing tag, or to the end
-// without one, leaving the position where it is.
 // Where the closing tag that follows starts, or the end of the text when
 // there is none. The answer is kept: every position between the one asked
 // about and the closing tag found has the same answer, so a text full of
@@ -538,6 +536,8 @@ begin
   Result := ((Next < Length(FHeadings)) and (FHeadings[Next] = Start));
 end;
 
+// The lower-cased source from here up to Limit, leaving the position where it
+// is.
 function THtmlTagReader.LoweredUntil(const Limit: Integer): string;
 begin
   Result := Copy(FLowered, FPosition, Limit - FPosition);

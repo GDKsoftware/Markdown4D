@@ -433,6 +433,7 @@ type
     procedure AddMessage(const SourceIndex, TargetIndex: Integer; const Caption: string;
       const Line: TMermaidMessageLine; const Head: TMermaidMessageHead; const Activate, Deactivate: Boolean);
     procedure AddNote(const Placement: TMermaidNotePlacement; const Text: string; const FromIndex, ToIndex: Integer);
+    function IsSequenceWithinLimits: Boolean;
     procedure AddSlice(const Caption: string; const Value: Double);
   end;
 
@@ -857,6 +858,15 @@ begin
   FNotes.Add(TMermaidNote.Create(Placement, Text, FromIndex, ToIndex));
 end;
 
+// Participants count as nodes, and messages and notes together as edges.
+function TMermaidModel.IsSequenceWithinLimits: Boolean;
+begin
+  const HasRoomForParticipants = (FParticipants.Count <= TMermaidExtension.MaxNodeCount);
+  const HasRoomForLines = (FMessages.Count + FNotes.Count <= TMermaidExtension.MaxEdgeCount);
+
+  Result := HasRoomForParticipants and HasRoomForLines;
+end;
+
 procedure TMermaidModel.AddSlice(const Caption: string; const Value: Double);
 begin
   FSlices.Add(TMermaidSlice.Create(Caption, Value));
@@ -1266,7 +1276,7 @@ begin
     else
       Ok := TryParseMessage(Trimmed, Model);
 
-    if not Ok then
+    if not (Ok and Model.IsSequenceWithinLimits) then
     begin
       Result := False;
       Exit;
