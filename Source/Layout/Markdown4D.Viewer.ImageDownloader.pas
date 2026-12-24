@@ -223,7 +223,8 @@ begin
       TThread.Queue(nil,
         procedure
         begin
-          if not Lifetime.IsAlive then Exit;
+          if not Lifetime.IsAlive then
+            Exit;
 
           ForgetFinishedFileReads;
           HandleDownloadResult(Generation, Request, Fetch);
@@ -242,24 +243,22 @@ begin
   end;
 end;
 
-// True while a read is still running after the call.
+// True when a read that is still running could be asked to stop.
 function TMarkdownImageDownloader.CancelFileReads: Boolean;
 begin
   Result := False;
 
   for var FileRead in FFileReads do
   begin
-    if FileRead.IsFinished then
-      Continue;
-
-    FileRead.Cancel;
-    Result := True;
+    if FileRead.Cancel then
+      Result := True;
   end;
 end;
 
 // A read that had not reached the system yet when it was cancelled misses the
-// cancel, so it is repeated for a short while. A read that is still running
-// after that is left to end on its own; nothing waits for it.
+// cancel, so it is repeated for a short while, and only as long as there is a
+// read that can be broken off. A read that is still running after that is
+// left to end on its own; nothing waits for it.
 procedure TMarkdownImageDownloader.StopFileReads;
 begin
   const Watch = TStopwatch.StartNew;

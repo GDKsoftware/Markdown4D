@@ -790,7 +790,8 @@ parses**, so anything outside the subset degrades to an ordinary highlighted cod
 block instead of raising: an unknown diagram type (`gantt`, `stateDiagram`, …), a
 parse error anywhere in the body, or a flowchart or class diagram above the
 500-node ceiling (`TMermaidExtension.MaxNodeCount`) or with more than 2,000
-edges or relations (`MaxEdgeCount`).
+edges or relations (`MaxEdgeCount`). A sequence diagram counts its participants
+as nodes and its messages and notes together as edges.
 
 Streaming is handled by the document processor, which caches a model **only for a
 closed fence**: while a fence is still streaming the block stays an ordinary code

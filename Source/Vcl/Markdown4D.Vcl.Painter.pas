@@ -90,6 +90,7 @@ type
     procedure DrawResolvedImage(const Bounds: TLayoutRectF; const Graphic: TGraphic; const SourceRect: TLayoutRectF);
     procedure BlitBitmap(const Bounds: TLayoutRectF; const Bitmap: TBitmap; const SourceRect: TLayoutRectF);
     function VisiblePart(const Extent: TRect): TRect;
+    function TryShapeBuffer(const MinX, MinY, MaxX, MaxY: Single; out Buffer: TRect): Boolean;
     procedure BlendRaster(const Raster: TMarkdownPixelRaster; const Left, Top: Integer);
     procedure SetLayoutScale(const Value: Integer);
     function LayoutAdvances(const Text: string; const Font: TMarkdownFontStyle): TArray<Integer>;
@@ -589,31 +590,32 @@ begin
     MaxY := Max(MaxY, Path[Index].Y);
   end;
 
-  const Extent = TRect.Create(Floor(MinX) - WedgeBufferMargin, Floor(MinY) - WedgeBufferMargin,
-    Ceil(MaxX) + WedgeBufferMargin, Ceil(MaxY) + WedgeBufferMargin);
-  const Buffer = VisiblePart(Extent);
-  if Buffer.IsEmpty then
-    Exit;
-
-  const Left = Buffer.Left;
-  const Top = Buffer.Top;
-  const BufferWidth = Buffer.Width;
-  const BufferHeight = Buffer.Height;
-
-  // A shape whose extent holds more pixels than a raster may is left undrawn.
-  if not TMarkdownPixelRaster.Fits(BufferWidth, BufferHeight) then
+  var Buffer: TRect;
+  if not TryShapeBuffer(MinX, MinY, MaxX, MaxY, Buffer) then
     Exit;
 
   var Local: TArray<TLayoutPointF>;
   SetLength(Local, Length(Path));
   for var Index := 0 to High(Path) do
   begin
-    Local[Index] := TLayoutPointF.Create(Path[Index].X - Left, Path[Index].Y - Top);
+    Local[Index] := TLayoutPointF.Create(Path[Index].X - Buffer.Left, Path[Index].Y - Buffer.Top);
   end;
 
-  const Raster = TMarkdownPolygonRasterizer.Fill(Local, Color, BufferWidth, BufferHeight);
+  const Raster = TMarkdownPolygonRasterizer.Fill(Local, Color, Buffer.Width, Buffer.Height);
 
-  BlendRaster(Raster, Left, Top);
+  BlendRaster(Raster, Buffer.Left, Buffer.Top);
+end;
+
+// The pixels a shape with these bounds is drawn into: its extent with a margin,
+// as far as the canvas shows it. False when nothing of it shows, and for a
+// shape whose visible part holds more pixels than a raster may.
+function TMarkdownVclPainter.TryShapeBuffer(const MinX, MinY, MaxX, MaxY: Single; out Buffer: TRect): Boolean;
+begin
+  const Extent = TRect.Create(Floor(MinX) - WedgeBufferMargin, Floor(MinY) - WedgeBufferMargin,
+    Ceil(MaxX) + WedgeBufferMargin, Ceil(MaxY) + WedgeBufferMargin);
+  Buffer := VisiblePart(Extent);
+
+  Result := (not Buffer.IsEmpty) and TMarkdownPixelRaster.Fits(Buffer.Width, Buffer.Height);
 end;
 
 // The part of the extent of a shape that the canvas can show, so a shape that
@@ -842,19 +844,8 @@ begin
     end;
   end;
 
-  const Extent = TRect.Create(Floor(MinX) - WedgeBufferMargin, Floor(MinY) - WedgeBufferMargin,
-    Ceil(MaxX) + WedgeBufferMargin, Ceil(MaxY) + WedgeBufferMargin);
-  const Buffer = VisiblePart(Extent);
-  if Buffer.IsEmpty then
-    Exit;
-
-  const Left = Buffer.Left;
-  const Top = Buffer.Top;
-  const BufferWidth = Buffer.Width;
-  const BufferHeight = Buffer.Height;
-
-  // A shape whose extent holds more pixels than a raster may is left undrawn.
-  if not TMarkdownPixelRaster.Fits(BufferWidth, BufferHeight) then
+  var Buffer: TRect;
+  if not TryShapeBuffer(MinX, MinY, MaxX, MaxY, Buffer) then
     Exit;
 
   var Translated: TArray<TArray<TLayoutPointF>>;
@@ -865,14 +856,14 @@ begin
     for var PointIndex := 0 to High(Contours[ContourIndex]) do
     begin
       const Point = Contours[ContourIndex][PointIndex];
-      Translated[ContourIndex][PointIndex] := TLayoutPointF.Create(Point.X - Left, Point.Y - Top);
+      Translated[ContourIndex][PointIndex] := TLayoutPointF.Create(Point.X - Buffer.Left, Point.Y - Buffer.Top);
     end;
   end;
 
-  var Raster := TMarkdownPixelRaster.Create(BufferWidth, BufferHeight);
+  var Raster := TMarkdownPixelRaster.Create(Buffer.Width, Buffer.Height);
   TMarkdownPolygonRasterizer.FillContoursInto(Raster, Translated, Color);
 
-  BlendRaster(Raster, Left, Top);
+  BlendRaster(Raster, Buffer.Left, Buffer.Top);
 end;
 
 procedure TMarkdownVclPainter.SaveState;

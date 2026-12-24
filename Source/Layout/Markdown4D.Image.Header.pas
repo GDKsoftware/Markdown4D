@@ -5,9 +5,8 @@ unit Markdown4D.Image.Header;
 
 {$SCOPEDENUMS ON}
 
-// Reads the pixel size an encoded image announces, without decoding it. A few
-// kilobytes of PNG, JPEG, GIF or BMP can ask a decoder for gigabytes of pixels,
-// so the size is held against the pixel limit before a decoder sees the bytes.
+// Reads the pixel size an encoded image announces, without decoding it, so the
+// size is held against the pixel limit before a decoder sees the bytes.
 
 interface
 
@@ -64,7 +63,7 @@ type
     class function TryReadSize(const Data: TBytes; out Width, Height: Int64): Boolean; static;
     // Whether the image may go to a decoder: its announced size stays within
     // TMarkdownPixelRaster.MaxPixels, or it is in a format whose size this unit
-    // cannot read.
+    // cannot read, such as TIFF or ICO.
     class function FitsThePixelLimit(const Data: TBytes): Boolean; static;
   end;
 

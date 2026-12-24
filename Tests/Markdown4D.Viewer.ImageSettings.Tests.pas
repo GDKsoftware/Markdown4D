@@ -83,6 +83,11 @@ type
     procedure TryReadImageFile_FileThatCannotBeRead_ReportsFalse;
 
     [Test]
+    [TestCase('Refused by default', 'False')]
+    [TestCase('Resolved when allowed', 'True')]
+    procedure ResolveImageUrl_RelativePathFromADeviceWorkingFolder_FollowsAllowNetworkPaths(const AllowNetworkPaths: Boolean);
+
+    [Test]
     [TestCase('Relative path', 'logo.png')]
     [TestCase('Absolute path', 'C:\docs\project\logo.png')]
     procedure ResolveImageUrl_RestrictedWithoutAnyFolder_Fails(const Source: string);
@@ -129,6 +134,7 @@ begin
     Assert.AreEqual(DefaultMaxBytes, Settings.MaxBytes);
     Assert.IsFalse(Settings.RestrictToDocumentFolder, 'Local paths are unrestricted by default');
     Assert.IsFalse(Settings.AllowNetworkPaths, 'Paths on another machine are refused by default');
+    Assert.IsFalse(Settings.LoadFilesInBackground, 'Files on this machine are read while the text is set by default');
   finally
     Settings.Free;
   end;
@@ -143,6 +149,7 @@ begin
     Source.MaxBytes := 1024;
     Source.RestrictToDocumentFolder := True;
     Source.AllowNetworkPaths := True;
+    Source.LoadFilesInBackground := True;
 
     const Target = TMarkdownViewerImageSettings.Create;
     try
@@ -153,6 +160,7 @@ begin
       Assert.AreEqual(Source.MaxBytes, Target.MaxBytes);
       Assert.AreEqual(Source.RestrictToDocumentFolder, Target.RestrictToDocumentFolder);
       Assert.AreEqual(Source.AllowNetworkPaths, Target.AllowNetworkPaths);
+      Assert.AreEqual(Source.LoadFilesInBackground, Target.LoadFilesInBackground);
     finally
       Target.Free;
     end;
@@ -229,13 +237,39 @@ begin
   Assert.AreEqual(TPath.Combine(DocumentFolder, 'logo.png'), Url);
 end;
 
+// A path without a root is opened from the working folder, so that folder
+// decides whether it reaches a device. The device namespace stands in for a
+// share here, and it names a folder on this machine.
+procedure TViewerImageSettingsTests.ResolveImageUrl_RelativePathFromADeviceWorkingFolder_FollowsAllowNetworkPaths(const AllowNetworkPaths: Boolean);
+begin
+  const NoDocumentFolder = '';
+  const DeviceNamespace = '\\?\';
+  const WorkingFolderBefore = GetCurrentDir;
+  const Folder = TPath.Combine(TPath.GetTempPath, TPath.GetGUIDFileName);
+  TDirectory.CreateDirectory(Folder);
+  try
+    const IsInDeviceFolder = SetCurrentDir(DeviceNamespace + Folder);
+
+    var Url: string;
+    const Resolved = TMarkdownViewerShared.TryResolveImageUrl('logo.png', NoBaseUrl, NoDocumentFolder, False, AllowNetworkPaths, Url);
+
+    Assert.IsTrue(IsInDeviceFolder, 'The working folder must be the one in the device namespace');
+    Assert.AreEqual(AllowNetworkPaths, Resolved);
+  finally
+    SetCurrentDir(WorkingFolderBefore);
+    TDirectory.Delete(Folder);
+  end;
+end;
+
 procedure TViewerImageSettingsTests.TryReadImageFile_FileThatCannotBeRead_ReportsFalse;
 begin
   const MissingFile = TPath.Combine(TPath.Combine(TPath.GetTempPath, TPath.GetGUIDFileName), 'logo.png');
 
+  const NoByteBound = 0;
+
   var Data: TBytes;
-  Assert.IsFalse(TMarkdownViewerShared.TryReadImageFile(MissingFile, Data));
-  Assert.IsFalse(TMarkdownViewerShared.TryReadImageFile(MissingFile + ':stream', Data));
+  Assert.IsFalse(TMarkdownViewerShared.TryReadImageFile(MissingFile, NoByteBound, Data));
+  Assert.IsFalse(TMarkdownViewerShared.TryReadImageFile(MissingFile + ':stream', NoByteBound, Data));
 end;
 
 procedure TViewerImageSettingsTests.ResolveImageUrl_RestrictedWithoutAnyFolder_Fails(const Source: string);

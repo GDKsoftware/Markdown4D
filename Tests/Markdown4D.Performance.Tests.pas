@@ -94,9 +94,9 @@ type
     procedure Parse_MathOpenersWithoutCloser_StaysUnderBudget;
   end;
 
-  // Each test repeats one shape that used to cost a pass over everything
-  // before it for every repetition. Where one pass takes long enough to time
-  // steadily, the test doubles the shape and asks for about double the time.
+  // Each test repeats one shape many times and asks that the time grows with
+  // the size of the input. Where one pass takes long enough to time steadily,
+  // the test doubles the shape and asks for about double the time.
   [TestFixture]
   TRenderingBudgetTests = class
   private
@@ -276,9 +276,8 @@ begin
   Assert.IsTrue(WithinBudget, Format('Angle bracket scaling ratio of %.3f (%d brackets %.3f ms, %d brackets %.3f ms) exceeds the %.1f budget', [Ratio, AngleBracketCount, SmallMedian, AngleBracketScalingCount, LargeMedian, AngleBracketScalingRatioBudget]));
 end;
 
-// The tests below each repeat one fragment whose handling reads on to the end
-// of the paragraph when nothing bounds it. The budget is far above what one
-// pass over the text takes and far below what a pass per fragment takes.
+// The tests below each repeat one fragment many times. The budget is far above
+// what one pass over the text takes, so it holds on a slow machine.
 procedure TPerformanceBudgetTests.AssertParsesWithinBudget(const Source: string; const Dialect: TMarkdownDialect);
 begin
   const ElapsedMilliseconds = TBenchmarkScenarios.MeasureFullParseMedian(Source, Dialect, SingleRun);

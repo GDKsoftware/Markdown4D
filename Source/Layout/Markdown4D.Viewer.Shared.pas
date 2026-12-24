@@ -23,6 +23,7 @@ type
     class function TryReadWithinBound(const FilePath: string; const MaxBytes: Integer; out Data: TBytes): Boolean;
     class function IsPathSeparator(const Value: Char): Boolean;
     class function HasColonPastTheDrive(const Path: string): Boolean;
+    class function GetFullPath(const Value: string): string;
     class function TryResolveLocalImagePath(const Source, BaseUrl, DocumentFolder: string;
       const RestrictToDocumentFolder, AllowNetworkPaths: Boolean; out Path: string): Boolean;
     class function MayOpenOnNetwork(const Path, BaseUrl, DocumentFolder: string;
@@ -50,11 +51,10 @@ type
     class function HasUrlScheme(const Url: string): Boolean;
     // Reads a local image. False for a file that cannot be opened or read, so
     // a locked or unreadable file is a missing image and not an error that
-    // reaches whoever set the text.
-    class function TryReadImageFile(const FilePath: string; out Data: TBytes): Boolean; overload;
-    // The same, and False as well for a file larger than MaxBytes, decided on
-    // its size before anything is read. Zero removes the bound.
-    class function TryReadImageFile(const FilePath: string; const MaxBytes: Integer; out Data: TBytes): Boolean; overload;
+    // reaches whoever set the text. False as well for a file larger than
+    // MaxBytes, decided on its size before anything is read. Zero removes the
+    // bound.
+    class function TryReadImageFile(const FilePath: string; const MaxBytes: Integer; out Data: TBytes): Boolean;
     // Whether opening the path would reach for another machine or a device: a
     // UNC path in any spelling, or a path in the \\?\ or \\.\ namespace.
     class function IsNetworkPath(const Path: string): Boolean;
@@ -187,8 +187,9 @@ begin
 
   Path := NormalizedLocalPath(Path);
 
-  // Once more on the canonical path, which is the one that gets opened.
-  if not MayOpenOnNetwork(Path, BaseUrl, DocumentFolder, AllowNetworkPaths) then
+  // Once more on the path that gets opened: the canonical one, and for a path
+  // without a root the one the working directory makes of it.
+  if not MayOpenOnNetwork(GetFullPath(Path), BaseUrl, DocumentFolder, AllowNetworkPaths) then
     Exit;
 
   // A colon anywhere else names a stream inside a file or is no path at all.
@@ -261,11 +262,6 @@ end;
 class function TMarkdownViewerShared.HasColonPastTheDrive(const Path: string): Boolean;
 begin
   Result := (Pos(SchemeTerminator, Path, DriveColonIndex + 1) > 0);
-end;
-
-class function TMarkdownViewerShared.TryReadImageFile(const FilePath: string; out Data: TBytes): Boolean;
-begin
-  Result := TryReadImageFile(FilePath, NoByteBound, Data);
 end;
 
 class function TMarkdownViewerShared.TryReadImageFile(const FilePath: string; const MaxBytes: Integer; out Data: TBytes): Boolean;
@@ -362,6 +358,11 @@ begin
     Exit;
   end;
 
+  Result := GetFullPath(Value);
+end;
+
+class function TMarkdownViewerShared.GetFullPath(const Value: string): string;
+begin
   try
     Result := TPath.GetFullPath(Value);
   except

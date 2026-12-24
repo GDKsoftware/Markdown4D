@@ -11,10 +11,8 @@ uses
   System.SysUtils;
 
 type
-  // Reads the open tag and the closing tag of the CommonMark specification.
-  // By hand and not with a regular expression: the attributes of a tag would be
-  // a repeated group, and the regular expression engine of the RTL needs stack
-  // for every repetition of one.
+  // Reads the open tag and the closing tag of the CommonMark specification by
+  // hand, so the cost of a tag does not depend on the regular expression engine.
   THtmlTagScanner = class
   private
     const
@@ -37,9 +35,9 @@ type
     class function TryScanClosingTag(const Text: string; const Start: Integer; out TagEnd: Integer): Boolean; static;
     class function TryScanAttribute(const Text: string; const NameStart: Integer; out AttributeEnd: Integer): Boolean; static;
     class function TryScanAttributeValue(const Text: string; const Start: Integer; out ValueEnd: Integer): Boolean; static;
+    class function IsWhitespace(const Value: Char): Boolean; static;
 
   public
-    class function IsWhitespace(const Value: Char): Boolean; static;
     // The index of the first character at or after Start that is not whitespace.
     class function WhitespaceEnd(const Text: string; const Start: Integer): Integer; static;
     // Whether an open tag or a closing tag starts at Start. TagEnd is then the

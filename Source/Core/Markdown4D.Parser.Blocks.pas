@@ -60,9 +60,7 @@ type
       MaxOrderedDigits = 9;
       MaxMarkerPaddingColumns = 5;
       // The most empty cells one table gets added to rows shorter than their
-      // header, the bound cmark-gfm sets. A header of thousands of
-      // columns would otherwise turn every one-character row into thousands of
-      // cells.
+      // header, the bound cmark-gfm sets.
       MaxAutocompletedTableCells = $80000;
       MathFenceLength = 2;
       MathInfoString = 'math';

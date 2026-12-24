@@ -157,6 +157,9 @@ type
       FOnScroll: TNotifyEvent;
       FOnImagesLoaded: TNotifyEvent;
       FIsCollectingArrivedImages: Boolean;
+      // Counts the texts that were set, so what is queued for one document can
+      // tell that another has taken its place.
+      FImageDocument: Integer;
       FOnAutoScrollChange: TNotifyEvent;
       FOnZoomChange: TNotifyEvent;
       FZoomTimer: TTimer;
@@ -1859,15 +1862,18 @@ begin
   FModel.BeginImageUpdate;
 
   const Lifetime = FLifetime;
+  const Document = FImageDocument;
   TThread.ForceQueue(nil,
     procedure
     begin
-      if not Lifetime.IsAlive then Exit;
+      if not Lifetime.IsAlive then
+        Exit;
 
       PlaceArrivedImages;
 
+      const IsStillThatDocument = (Document = FImageDocument);
       const AllImagesAreIn = (FRequestedImageSources.Count = 0);
-      if AllImagesAreIn then
+      if IsStillThatDocument and AllImagesAreIn then
         DoImagesLoaded;
     end);
 end;
@@ -2183,6 +2189,7 @@ begin
   FDesignSampleActive := False;
   FImageDownloader.CancelPending;
   FRequestedImageSources.Clear;
+  Inc(FImageDocument);
   ClearCodeHover;
   FModel.Text := Value;
   FModel.ScrollOffset := 0;

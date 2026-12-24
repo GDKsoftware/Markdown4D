@@ -41,8 +41,8 @@ type
     // showing documents it did not write may want this off, or may want to
     // decide per address through the viewer's OnRemoteImageRequest event.
     property AllowRemote: Boolean read FAllowRemote write FAllowRemote default True;
-    // Upper bound on one downloaded image. Without it a response claiming to be
-    // an image can grow until memory runs out. Zero removes the bound.
+    // Upper bound on one image, downloaded or read from a file. Zero removes
+    // the bound.
     property MaxBytes: Integer read FMaxBytes write FMaxBytes default DefaultMaxBytes;
     // Keeps every image path inside the document's own folder, or inside the
     // folder BaseUrl names when the text did not come from a file, so a

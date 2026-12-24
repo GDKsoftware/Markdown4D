@@ -74,7 +74,7 @@ The parser bounds what one document can ask for. Block quotes and list items
 nest `MaxNestingDepth` (100, unit `Markdown4D.Defines`) deep, and so do
 emphasis, links and images inside one block; markers past that depth stay
 text. A GFM table row shorter than its header is filled out with empty cells,
-up to 524,288 such cells per table, after which that table ends and the
+up to about 524,288 such cells per table, after which that table ends and the
 remaining rows are ordinary text. The destination of an inline link or a link
 reference definition nests its parentheses 32 deep, as the reference
 implementation of CommonMark does; a deeper one is not a destination.
@@ -1039,7 +1039,7 @@ end;
 
 An image larger than `MaxBytes` is shown as its alternative text, and so is a
 PNG, JPEG, GIF or BMP whose header announces more pixels than
-`TMarkdownPixelRaster.MaxPixels` (64 million): the size is read from the
+`TMarkdownPixelRaster.MaxPixels` (67,108,864): the size is read from the
 header, before anything is decoded. The kind of image is taken from its
 content, not from the extension of the file.
 
@@ -1249,7 +1249,7 @@ carrying a data URI, `text`, and filters built from `feGaussianBlur`,
 Refused whole, so a document is never drawn half right: `foreignObject`, an
 image pointing outside the document, and any filter primitive not in that list.
 The same goes for a document whose canvas, pattern tile, mask or filter layer
-would hold more than `TMarkdownPixelRaster.MaxPixels` pixels (64 million):
+would hold more than `TMarkdownPixelRaster.MaxPixels` pixels (67,108,864):
 `TMarkdownPixelRaster.Create` raises `EMarkdownRasterTooLarge` for such a size,
 and the engine reports False. A document is also refused when it draws more
 than 500,000 elements counting every `use` of a shape, nests its elements more

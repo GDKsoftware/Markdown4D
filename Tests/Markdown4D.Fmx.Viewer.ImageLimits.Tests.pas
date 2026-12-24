@@ -37,6 +37,7 @@ type
     function ImageWidths(const Viewer: TMarkdownViewer): TArray<Single>;
     procedure CountImagesLoaded(Sender: TObject);
     procedure WaitForImagesLoaded;
+    procedure WaitUntilNothingIsPending;
     function ImagePath: string;
     function ImageWidthOf(const FileName: string; const MaxBytes: Integer): Single;
     function WritePng: Int64;
@@ -62,6 +63,8 @@ type
     procedure LocalImages_ReadWhileTheTextIsSet_LeaveNothingPending;
     [Test]
     procedure LocalImages_ReadInBackground_ArriveLaterAndAreAnnouncedOnce;
+    [Test]
+    procedure ImagesLoaded_TextSetWhileTheAnnouncementWaits_IsNotRaisedForTheNewText;
   end;
 
 implementation
@@ -225,6 +228,18 @@ begin
   CheckSynchronize(PumpMilliseconds);
 end;
 
+// Stops right after the turn that handed over the last image. With one image
+// that is before the turn that announces it.
+procedure TFmxViewerImageLimitsTests.WaitUntilNothingIsPending;
+begin
+  const Watch = TStopwatch.StartNew;
+
+  while (FViewer.PendingImageCount > 0) and (Watch.ElapsedMilliseconds < ArrivalTimeoutMilliseconds) do
+  begin
+    CheckSynchronize(PumpMilliseconds);
+  end;
+end;
+
 procedure TFmxViewerImageLimitsTests.LocalImages_ReadWhileTheTextIsSet_AreLaidOutOnce;
 begin
   WritePng;
@@ -269,6 +284,25 @@ begin
   begin
     Assert.AreEqual<Single>(SmallWidth, Width);
   end;
+end;
+
+procedure TFmxViewerImageLimitsTests.ImagesLoaded_TextSetWhileTheAnnouncementWaits_IsNotRaisedForTheNewText;
+begin
+  WritePng;
+  FViewer.Images.LoadFilesInBackground := True;
+  FViewer.OnImagesLoaded := CountImagesLoaded;
+  FViewer.Text := Format(ImageMarkdownFormat, [TPath.Combine(FFolder, ImageFileName).Replace('\', '/')]);
+  WaitUntilNothingIsPending;
+  const AnnouncedBeforeTheNewText = FImagesLoadedCount;
+
+  FViewer.Text := 'A text without images.';
+  const PendingAfterTheNewText = FViewer.PendingImageCount;
+  CheckSynchronize(PumpMilliseconds);
+  CheckSynchronize(PumpMilliseconds);
+
+  Assert.AreEqual(0, AnnouncedBeforeTheNewText, 'The announcement of the first text is still waiting when the second is set');
+  Assert.AreEqual(0, PendingAfterTheNewText);
+  Assert.AreEqual(0, FImagesLoadedCount, 'A text that had nothing to wait for is not announced');
 end;
 
 end.

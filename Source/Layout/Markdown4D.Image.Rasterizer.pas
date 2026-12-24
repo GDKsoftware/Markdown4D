@@ -19,6 +19,7 @@ interface
 
 uses
   System.SysUtils,
+  System.Generics.Defaults,
   Markdown4D.Layout.Interfaces;
 
 type
@@ -91,7 +92,6 @@ type
       // Sub-scanlines per pixel row. Four steps of coverage in the vertical
       // direction is where the eye stops seeing a staircase on an arc.
       SubScanlines = 4;
-      BytesPerPixel = 4;
       FullCoverage = 1.0;
       OpaqueAlpha = 255;
       // Target chord length per segment when flattening a circular arc into a
@@ -123,6 +123,9 @@ type
         FirstColumn: Integer;
         LastColumn: Integer;
       end;
+    class var
+      FCrossingOrder: IComparer<TEdgeCrossing>;
+    class constructor Create;
     class function CollectCrossings(const Contours: TArray<TArray<TLayoutPointF>>; const SampleY: Single;
       var Crossings: TArray<TEdgeCrossing>): Integer; static;
     class function CrossingCapacity(const Contours: TArray<TArray<TLayoutPointF>>): Integer; static;
@@ -181,7 +184,6 @@ implementation
 
 uses
   System.Math,
-  System.Generics.Defaults,
   System.Generics.Collections;
 
 class function TMarkdownPaint.SolidColor(const Color: TLayoutColor): TMarkdownPaint;
@@ -241,7 +243,7 @@ begin
     if Row < 0 then
       Row := Row + TileHeight;
 
-    const Offset = (Row * TileWidth + Column) * 4;
+    const Offset = (Row * TileWidth + Column) * TMarkdownPixelRaster.BytesPerPixel;
     const Alpha = TilePixels[Offset + 3];
     if Alpha = 0 then
     begin
@@ -348,6 +350,20 @@ begin
   Result := (Width <= 0) or (Height <= 0) or (Length(Pixels) = 0);
 end;
 
+class constructor TMarkdownPolygonRasterizer.Create;
+begin
+  FCrossingOrder := TComparer<TEdgeCrossing>.Construct(
+    function(const Left, Right: TEdgeCrossing): Integer
+    begin
+      if Left.X < Right.X then
+        Result := -1
+      else if Left.X > Right.X then
+        Result := 1
+      else
+        Result := 0;
+    end);
+end;
+
 // Every edge the sample line passes through contributes one crossing, carrying
 // the direction it was crossed in so the non-zero rule can tell a hole from a
 // second shape. An edge is treated as closed at its top and open at its bottom,
@@ -449,7 +465,8 @@ begin
     Exit;
   end;
 
-  // A point that is not a number has no place, so nothing is left out for it.
+  // A bound that is not a number cannot be turned into a pixel, so nothing is
+  // left out then.
   const HasPlace = not (IsNan(Left) or IsNan(Right) or IsNan(Top) or IsNan(Bottom));
   if not HasPlace then
   begin
@@ -476,16 +493,7 @@ class procedure TMarkdownPolygonRasterizer.SortCrossings(var Crossings: TArray<T
 begin
   if Count > InsertionSortLimit then
   begin
-    TArray.Sort<TEdgeCrossing>(Crossings, TComparer<TEdgeCrossing>.Construct(
-      function(const Left, Right: TEdgeCrossing): Integer
-      begin
-        if Left.X < Right.X then
-          Result := -1
-        else if Left.X > Right.X then
-          Result := 1
-        else
-          Result := 0;
-      end), 0, Count);
+    TArray.Sort<TEdgeCrossing>(Crossings, FCrossingOrder, 0, Count);
     Exit;
   end;
 
@@ -585,7 +593,7 @@ begin
   SetLength(Result, Raster.Width * Raster.Height);
   for var Index := 0 to High(Result) do
   begin
-    Result[Index] := Raster.Pixels[Index * BytesPerPixel + 3];
+    Result[Index] := Raster.Pixels[Index * TMarkdownPixelRaster.BytesPerPixel + 3];
   end;
 end;
 
@@ -634,7 +642,7 @@ begin
       end;
     end;
 
-    var Offset := (Row * Raster.Width + Bounds.FirstColumn) * BytesPerPixel;
+    var Offset := (Row * Raster.Width + Bounds.FirstColumn) * TMarkdownPixelRaster.BytesPerPixel;
     for var Column := Bounds.FirstColumn to Bounds.LastColumn do
     begin
       var Covered := Min(FullCoverage, Max(0.0, Coverage[Column]));
@@ -666,7 +674,7 @@ begin
         end;
       end;
 
-      Inc(Offset, BytesPerPixel);
+      Inc(Offset, TMarkdownPixelRaster.BytesPerPixel);
     end;
   end;
 end;
