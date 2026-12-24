@@ -51,7 +51,7 @@ type
   end;
 ```
 
-`Version` returns the library version string (`'2.5.0'`, defined as
+`Version` returns the library version string (`'2.6.0'`, defined as
 `Markdown4DVersion` in unit `Markdown4D.Version`).
 
 `TMarkdownDialect` (unit `Markdown4D.Defines`) is `(CommonMark, Gfm)`. The
