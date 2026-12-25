@@ -89,10 +89,12 @@ type
     FStatusWords: string;
     FStatusCharacters: string;
     FStatusCount: Integer;
+    FFocusEditorCount: Integer;
     procedure RebuildTabs;
     procedure SetDocumentTitle(const Name: string);
     procedure SetStatus(const PositionText, WordsText, CharactersText: string);
     procedure ApplyRestoredViewMode(const Mode: TPadViewMode);
+    procedure FocusEditor;
     procedure SetTocCaptions(const Captions: TArray<string>);
     procedure SetActiveTocIndex(const Index: Integer);
     function EditorFindNeedle: string;
@@ -132,6 +134,7 @@ type
     property StatusWords: string read FStatusWords;
     property StatusCharacters: string read FStatusCharacters;
     property StatusCount: Integer read FStatusCount;
+    property FocusEditorCount: Integer read FFocusEditorCount;
   end;
 
   [TestFixture]
@@ -160,6 +163,9 @@ type
 
     [TearDown]
     procedure TearDown;
+
+    [Test]
+    procedure NewDocument_FocusesTheEditor;
 
     [Test]
     procedure ExternalChange_CleanBuffer_MergesAndKeepsCaret;
@@ -447,6 +453,11 @@ begin
   // View mode is owned by the form.
 end;
 
+procedure TFakeShell.FocusEditor;
+begin
+  Inc(FFocusEditorCount);
+end;
+
 procedure TFakeShell.SetTocCaptions(const Captions: TArray<string>);
 begin
   // The outline list is owned by the form.
@@ -592,6 +603,13 @@ end;
 procedure TPadControllerTests.OpenSampleFile;
 begin
   FController.OpenPath(FFileName);
+end;
+
+procedure TPadControllerTests.NewDocument_FocusesTheEditor;
+begin
+  FController.NewDocument;
+
+  Assert.AreEqual(1, FShell.FocusEditorCount);
 end;
 
 procedure TPadControllerTests.ExternalChange_CleanBuffer_MergesAndKeepsCaret;
