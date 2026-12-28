@@ -27,6 +27,9 @@ type
     procedure SetStatus(const PositionText, WordsText, CharactersText: string);
     procedure ApplyRestoredViewMode(const Mode: TPadViewMode);
 
+    // Does nothing while the view mode hides the editor.
+    procedure FocusEditor;
+
     // Contents outline: the form owns the list control (and any framework-
     // specific reentrancy guarding); the controller supplies the content.
     procedure SetTocCaptions(const Captions: TArray<string>);
