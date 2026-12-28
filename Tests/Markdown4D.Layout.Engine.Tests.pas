@@ -49,10 +49,12 @@ type
       ContentPaddingValue = 16.0;
       TextColorValue = $FF202020;
       LinkColorValue = $FF0A66C2;
+      HeadingOneColorValue = $FF0A72A8;
       CodeBackgroundColorValue = $FFF0F0F0;
       CodeSpanBackgroundColorValue = $FFEEEEEE;
       CodeSpanChipPaddingValue = 3.0;
       BlockQuoteBarColorValue = $FFC0C0C0;
+      BlockQuoteTextColorValue = $FF606060;
       TableHeaderBackgroundColorValue = $FFE8E8E8;
       TableBorderColorValue = $FFD4D4D4;
       ThematicBreakColorValue = $FFB0B0B0;
@@ -66,6 +68,7 @@ type
     class function CreateTestTheme: TMarkdownTheme;
     class function LayoutMarkdown(const Source: string; const AvailableWidth: Single): IMarkdownDisplayList;
     class function LayoutMarkdownUncapped(const Source: string; const AvailableWidth: Single): IMarkdownDisplayList;
+    class function LayoutMarkdownWithHeadingOneColor(const Source: string): IMarkdownDisplayList;
     class function LayoutMarkdownWithPadding(const Source: string;
       const AvailableWidth, Padding: Single): IMarkdownDisplayList;
     class function TextRunsOf(const DisplayList: IMarkdownDisplayList): TArray<IDisplayTextRun>;
@@ -125,6 +128,21 @@ type
 
     [Test]
     procedure Layout_Heading_UsesThemeFontAndSpacing;
+
+    [Test]
+    procedure Layout_HeadingWithColor_ColorsOnlyItsLevel;
+
+    [Test]
+    procedure Layout_HeadingWithColorInBlockQuote_UsesHeadingColor;
+
+    [Test]
+    procedure Layout_HeadingWithoutColorInBlockQuote_KeepsQuoteTextColor;
+
+    [Test]
+    procedure Layout_LinkInHeadingWithColor_KeepsLinkColor;
+
+    [Test]
+    procedure Layout_HtmlHeadingWithColor_UsesHeadingColor;
 
     [Test]
     procedure Layout_NestedList_IndentsMarkersAndContentPerLevel;
@@ -412,6 +430,61 @@ begin
   Assert.AreEqual('Body', Runs[1].Text);
   AssertSingle(BodyTop, Runs[1].Bounds.Top);
   AssertSingle(BodyTop + BaseLineHeight, DisplayList.Height);
+end;
+
+procedure TMarkdownLayoutEngineTests.Layout_HeadingWithColor_ColorsOnlyItsLevel;
+begin
+  const DisplayList = LayoutMarkdownWithHeadingOneColor(HeadingLine + #10#10'## Second'#10#10'Body');
+
+  const Runs = TextRunsOf(DisplayList);
+  Assert.AreEqual(3, Integer(Length(Runs)));
+  AssertColor(HeadingOneColorValue, Runs[0].Color);
+  AssertColor(TextColorValue, Runs[1].Color);
+  AssertColor(TextColorValue, Runs[2].Color);
+end;
+
+procedure TMarkdownLayoutEngineTests.Layout_HeadingWithColorInBlockQuote_UsesHeadingColor;
+begin
+  const DisplayList = LayoutMarkdownWithHeadingOneColor('> ' + HeadingLine);
+
+  const Runs = TextRunsOf(DisplayList);
+  const Heading = FindRunByPrefix(Runs, HeadingText);
+  Assert.IsNotNull(Heading);
+  AssertColor(HeadingOneColorValue, Heading.Color);
+end;
+
+procedure TMarkdownLayoutEngineTests.Layout_HeadingWithoutColorInBlockQuote_KeepsQuoteTextColor;
+begin
+  const DisplayList = LayoutMarkdown('> ' + HeadingLine, DefaultWidth);
+
+  const Runs = TextRunsOf(DisplayList);
+  const Heading = FindRunByPrefix(Runs, HeadingText);
+  Assert.IsNotNull(Heading);
+  AssertColor(BlockQuoteTextColorValue, Heading.Color);
+end;
+
+procedure TMarkdownLayoutEngineTests.Layout_LinkInHeadingWithColor_KeepsLinkColor;
+begin
+  const DisplayList = LayoutMarkdownWithHeadingOneColor(HeadingLine + ' [link](https://example.org)');
+
+  const Runs = TextRunsOf(DisplayList);
+  const Heading = FindRunByPrefix(Runs, HeadingText);
+  Assert.IsNotNull(Heading);
+  AssertColor(HeadingOneColorValue, Heading.Color);
+
+  const Link = FindRunByPrefix(Runs, 'link');
+  Assert.IsNotNull(Link);
+  AssertColor(LinkColorValue, Link.Color);
+end;
+
+procedure TMarkdownLayoutEngineTests.Layout_HtmlHeadingWithColor_UsesHeadingColor;
+begin
+  const DisplayList = LayoutMarkdownWithHeadingOneColor('<h1>' + HeadingText + '</h1>');
+
+  const Runs = TextRunsOf(DisplayList);
+  const Heading = FindRunByPrefix(Runs, HeadingText);
+  Assert.IsNotNull(Heading);
+  AssertColor(HeadingOneColorValue, Heading.Color);
 end;
 
 procedure TMarkdownLayoutEngineTests.Layout_NestedList_IndentsMarkersAndContentPerLevel;
@@ -1039,6 +1112,7 @@ begin
   Result.ThematicBreakSpacing := ThematicBreakSpacingValue;
   Result.TextColor := TextColorValue;
   Result.LinkColor := LinkColorValue;
+  Result.BlockQuoteTextColor := BlockQuoteTextColorValue;
   Result.CodeBackgroundColor := CodeBackgroundColorValue;
   Result.BlockQuoteBarColor := BlockQuoteBarColorValue;
   Result.TableHeaderBackgroundColor := TableHeaderBackgroundColorValue;
@@ -1073,6 +1147,21 @@ begin
     const Measurer: ITextMeasurer = TFakeTextMeasurer.Create;
 
     Result := TMarkdownLayoutEngine.LayoutDocument(Document, AvailableWidth, Theme, Measurer);
+  finally
+    Theme.Free;
+  end;
+end;
+
+class function TMarkdownLayoutEngineTests.LayoutMarkdownWithHeadingOneColor(const Source: string): IMarkdownDisplayList;
+begin
+  const Theme = CreateTestTheme;
+  try
+    Theme.HeadingColors[1] := HeadingOneColorValue;
+
+    const Document = TMarkdown.Parse(Source, TMarkdownDialect.Gfm);
+    const Measurer: ITextMeasurer = TFakeTextMeasurer.Create;
+
+    Result := TMarkdownLayoutEngine.LayoutDocument(Document, DefaultWidth, Theme, Measurer);
   finally
     Theme.Free;
   end;

@@ -464,6 +464,7 @@ type
     procedure EmitQuoteBar(const Command: TLayoutCommand);
     procedure EmitAlertTitle(const Command: TLayoutCommand);
     procedure LayoutParagraph(const Command: TLayoutCommand);
+    procedure LayoutHeading(const Command: TLayoutCommand);
     procedure PushList(const Command: TLayoutCommand);
     class function TryFindTaskMarker(const ListItem: IMarkdownNode; out Marker: IMarkdownCustomInline): Boolean;
     procedure PushContainerChildren(const Container: IMarkdownNode; const X: Single; const TextColor: TLayoutColor);
@@ -1006,8 +1007,7 @@ begin
     TMarkdownNodeKind.Paragraph:
       LayoutParagraph(Command);
     TMarkdownNodeKind.Heading:
-      LayoutInlineBlock(Command.Node, Command.X, Theme.HeadingFonts[(Command.Node as IMarkdownHeading).Level],
-        Command.Color);
+      LayoutHeading(Command);
     TMarkdownNodeKind.CodeBlock:
       begin
         if not TryLayoutFrontMatter(Command) then
@@ -1247,6 +1247,18 @@ begin
   var ContentsCommand := Command;
   ContentsCommand.Node := Contents;
   PushList(ContentsCommand);
+end;
+
+procedure TLayoutWorker.LayoutHeading(const Command: TLayoutCommand);
+begin
+  const Heading = Command.Node as IMarkdownHeading;
+
+  var Color := Theme.HeadingColors[Heading.Level];
+  const InheritsColor = (Color = TMarkdownTheme.InheritedColor);
+  if InheritsColor then
+    Color := Command.Color;
+
+  LayoutInlineBlock(Command.Node, Command.X, Theme.HeadingFonts[Heading.Level], Color);
 end;
 
 procedure TLayoutWorker.PushList(const Command: TLayoutCommand);

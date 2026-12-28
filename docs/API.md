@@ -341,16 +341,26 @@ ownership: keep it alive while the control uses it and free it yourself. Only
 the theme a control creates for its `ThemePreset` is freed by the control.
 
 Selected properties: `BaseFont`, `CodeFont`, `MathFont`, `HeadingFonts[Level]`,
-`TextColor`, `BackgroundColor`, `LinkColor`, `CodeTextColor`,
-`CodeBackgroundColor`, `BlockQuoteBarColor`, `TableHeaderBackgroundColor`,
-`TableBorderColor`, `ThematicBreakColor`, `MathErrorColor`, `BlockSpacing`,
-`ListIndent`, `ContentPadding`, the `Chart*` colours and `ChartPalette`,
-`TokenColors[Kind]` for code highlighting, `DiffInsertedBackgroundColor` and
-`DiffDeletedBackgroundColor` for the lines of a `diff` block,
-`MarkBackgroundColor` behind text in a `<mark>` tag, and
+`HeadingColors[Level]`, `TextColor`, `BackgroundColor`, `LinkColor`,
+`CodeTextColor`, `CodeBackgroundColor`, `BlockQuoteBarColor`,
+`TableHeaderBackgroundColor`, `TableBorderColor`, `ThematicBreakColor`,
+`MathErrorColor`, `BlockSpacing`, `ListIndent`, `ContentPadding`, the `Chart*`
+colours and `ChartPalette`, `TokenColors[Kind]` for code highlighting,
+`DiffInsertedBackgroundColor` and `DiffDeletedBackgroundColor` for the lines of
+a `diff` block, `MarkBackgroundColor` behind text in a `<mark>` tag, and
 `AlertColors[Kind]` for GitHub alerts. Colours are `TLayoutColor`
 (`$AARRGGBB`). Chart sizing and axis-label formatting are not part of the
 theme; see [Chart layout options](EXTENSIONS.md#chart-layout-options).
+
+`HeadingColors[Level]` gives the headings of one level a colour of their own.
+Every level starts as `TMarkdownTheme.InheritedColor`, which means the heading
+takes the colour of the text around it. Links and code spans in a heading keep
+their own colour.
+
+```pascal
+Theme.HeadingColors[1] := $FF0A72A8;
+Theme.HeadingColors[2] := $FF2D8D0F;
+```
 
 Vertical spacing works like CSS margins. Each block has a spacing above and
 below it: `HeadingSpacingAbove[Level]` and `HeadingSpacingBelow[Level]` for
