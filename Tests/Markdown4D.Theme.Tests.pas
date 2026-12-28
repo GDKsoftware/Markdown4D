@@ -41,11 +41,15 @@ type
       // Just below and just above half brightness.
       DimGreyBackground = $FF7E7E7E;
       LightGreyBackground = $FF818181;
+      HeadingColorsKey = 'headingColors';
+      OverrideHeadingColor = $FF0A72A8;
+      LevelWithoutColor = 3;
     class function LegacyThemeJson(const Preset: TMarkdownThemePreset): string;
     class function ThemeJsonWithArrayCount(const Key: string; const Count: Integer): string;
     class procedure TrimArray(const Root: TJSONObject; const Key: string; const Count: Integer);
     class function ParseObject(const Json: string): TJSONObject;
     class function PresetNamed(const Name: string): TMarkdownThemePreset;
+    class procedure AssertInheritsAtEveryLevel(const Theme: TMarkdownTheme);
 
   public
     [Test]
@@ -119,7 +123,33 @@ type
     [Test]
     [TestCase('TokenColors', 'codeTokenColors,14')]
     [TestCase('AlertColors', 'alertColors,4')]
+    [TestCase('HeadingColors', 'headingColors,5')]
     procedure LoadFromJson_ArrayWithWrongCount_RaisesMarkdownError(const Key: string; const Count: Integer);
+
+    [Test]
+    [TestCase('Light', 'Light')]
+    [TestCase('Dark', 'Dark')]
+    procedure HeadingColors_Preset_InheritAtEveryLevel(const PresetName: string);
+
+    [Test]
+    [TestCase('BelowRange', '0')]
+    [TestCase('AboveRange', '7')]
+    procedure HeadingColors_LevelOutOfRange_RaisesMarkdownError(const Level: Integer);
+
+    [Test]
+    procedure HeadingColors_SurviveJsonRoundTrip;
+
+    [Test]
+    procedure LoadFromJson_ThemeSavedBeforeHeadingColors_InheritsAtEveryLevel;
+
+    [Test]
+    procedure Scaled_ThemeWithHeadingColor_KeepsIt;
+
+    [Test]
+    procedure ForPrinting_LightThemeWithHeadingColor_KeepsIt;
+
+    [Test]
+    procedure ForPrinting_DarkThemeWithHeadingColor_DropsIt;
   end;
 
 implementation
@@ -199,6 +229,15 @@ begin
   const IsKnownName = (Ordinal >= 0);
   Assert.IsTrue(IsKnownName, Format('Unknown theme preset in test case: %s', [Name]));
   Result := TMarkdownThemePreset(Ordinal);
+end;
+
+class procedure TMarkdownThemeTests.AssertInheritsAtEveryLevel(const Theme: TMarkdownTheme);
+begin
+  for var Level := 1 to MaxHeadingLevel do
+  begin
+    Assert.AreEqual<TLayoutColor>(TMarkdownTheme.InheritedColor, Theme.HeadingColors[Level],
+      Format('Heading level %d', [Level]));
+  end;
 end;
 
 procedure TMarkdownThemeTests.CreateLightAndCreateDark_CoreColorsDiffer;
@@ -663,6 +702,124 @@ begin
       end, EMarkdownError);
   finally
     Target.Free;
+  end;
+end;
+
+procedure TMarkdownThemeTests.HeadingColors_Preset_InheritAtEveryLevel(const PresetName: string);
+begin
+  const Preset = PresetNamed(PresetName);
+  const Theme = TMarkdownTheme.CreatePreset(Preset);
+  try
+    AssertInheritsAtEveryLevel(Theme);
+  finally
+    Theme.Free;
+  end;
+end;
+
+procedure TMarkdownThemeTests.HeadingColors_LevelOutOfRange_RaisesMarkdownError(const Level: Integer);
+begin
+  const Theme = TMarkdownTheme.CreateLight;
+  try
+    Assert.WillRaise(
+      procedure
+      begin
+        Theme.HeadingColors[Level] := OverrideHeadingColor;
+      end, EMarkdownError);
+  finally
+    Theme.Free;
+  end;
+end;
+
+procedure TMarkdownThemeTests.HeadingColors_SurviveJsonRoundTrip;
+begin
+  const Source = TMarkdownTheme.CreateLight;
+  const Loaded = TMarkdownTheme.CreateLight;
+  try
+    Source.HeadingColors[OverrideHeadingLevel] := OverrideHeadingColor;
+    Loaded.HeadingColors[LevelWithoutColor] := OverrideHeadingColor;
+
+    const SavedJson = Source.SaveToJson;
+    Loaded.LoadFromJson(SavedJson);
+
+    Assert.AreEqual<TLayoutColor>(OverrideHeadingColor, Loaded.HeadingColors[OverrideHeadingLevel]);
+    Assert.AreEqual<TLayoutColor>(TMarkdownTheme.InheritedColor, Loaded.HeadingColors[LevelWithoutColor]);
+  finally
+    Loaded.Free;
+    Source.Free;
+  end;
+end;
+
+procedure TMarkdownThemeTests.LoadFromJson_ThemeSavedBeforeHeadingColors_InheritsAtEveryLevel;
+begin
+  const Theme = TMarkdownTheme.CreateLight;
+  try
+    const SavedJson = Theme.SaveToJson;
+    const Root = ParseObject(SavedJson);
+    try
+      const Removed = Root.RemovePair(HeadingColorsKey);
+      Removed.Free;
+      const EarlierJson = Root.ToJSON;
+
+      Theme.HeadingColors[OverrideHeadingLevel] := OverrideHeadingColor;
+      Theme.LoadFromJson(EarlierJson);
+    finally
+      Root.Free;
+    end;
+
+    AssertInheritsAtEveryLevel(Theme);
+  finally
+    Theme.Free;
+  end;
+end;
+
+procedure TMarkdownThemeTests.Scaled_ThemeWithHeadingColor_KeepsIt;
+begin
+  const Theme = TMarkdownTheme.CreateLight;
+  try
+    Theme.HeadingColors[OverrideHeadingLevel] := OverrideHeadingColor;
+
+    const Zoomed = Theme.Scaled(2);
+    try
+      Assert.AreEqual<TLayoutColor>(OverrideHeadingColor, Zoomed.HeadingColors[OverrideHeadingLevel]);
+    finally
+      Zoomed.Free;
+    end;
+  finally
+    Theme.Free;
+  end;
+end;
+
+procedure TMarkdownThemeTests.ForPrinting_LightThemeWithHeadingColor_KeepsIt;
+begin
+  const Theme = TMarkdownTheme.CreateLight;
+  try
+    Theme.HeadingColors[OverrideHeadingLevel] := OverrideHeadingColor;
+
+    const Printed = Theme.ForPrinting;
+    try
+      Assert.AreEqual<TLayoutColor>(OverrideHeadingColor, Printed.HeadingColors[OverrideHeadingLevel]);
+    finally
+      Printed.Free;
+    end;
+  finally
+    Theme.Free;
+  end;
+end;
+
+procedure TMarkdownThemeTests.ForPrinting_DarkThemeWithHeadingColor_DropsIt;
+begin
+  const Theme = TMarkdownTheme.CreateDark;
+  try
+    Theme.HeadingColors[OverrideHeadingLevel] := OverrideHeadingColor;
+
+    const Printed = Theme.ForPrinting;
+    try
+      AssertInheritsAtEveryLevel(Printed);
+    finally
+      Printed.Free;
+    end;
+  finally
+    Theme.Free;
   end;
 end;
 

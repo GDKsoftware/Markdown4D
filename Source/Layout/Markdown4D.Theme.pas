@@ -26,6 +26,7 @@ type
     type
       THeadingFontArray = array[MinHeadingLevel..MaxHeadingLevel] of TMarkdownFontStyle;
       THeadingSpacingArray = array[MinHeadingLevel..MaxHeadingLevel] of Single;
+      THeadingColorArray = array[MinHeadingLevel..MaxHeadingLevel] of TLayoutColor;
       TTokenColorArray = array[TSyntaxTokenKind] of TLayoutColor;
       TAlertColorArray = array[TMarkdownAlertKind] of TLayoutColor;
       TThemeData = record
@@ -35,6 +36,7 @@ type
         HeadingFonts: THeadingFontArray;
         HeadingSpacingsAbove: THeadingSpacingArray;
         HeadingSpacingsBelow: THeadingSpacingArray;
+        HeadingColors: THeadingColorArray;
         TextColor: TLayoutColor;
         BackgroundColor: TLayoutColor;
         LinkColor: TLayoutColor;
@@ -148,6 +150,7 @@ type
       HeadingFontsKey = 'headingFonts';
       HeadingSpacingsAboveKey = 'headingSpacingsAbove';
       HeadingSpacingsBelowKey = 'headingSpacingsBelow';
+      HeadingColorsKey = 'headingColors';
       TextColorKey = 'textColor';
       BackgroundColorKey = 'backgroundColor';
       LinkColorKey = 'linkColor';
@@ -192,6 +195,7 @@ type
       FHeadingFonts: THeadingFontArray;
       FHeadingSpacingsAbove: THeadingSpacingArray;
       FHeadingSpacingsBelow: THeadingSpacingArray;
+      FHeadingColors: THeadingColorArray;
       FTextColor: TLayoutColor;
       FBackgroundColor: TLayoutColor;
       FLinkColor: TLayoutColor;
@@ -233,9 +237,7 @@ type
     procedure ScaleBy(const Factor: Single);
     function HeadingFontsToJson: TJSONArray;
     class function SpacingsToJson(const Spacings: THeadingSpacingArray): TJSONArray;
-    function PaletteToJson: TJSONArray;
-    function TokenColorsToJson: TJSONArray;
-    function AlertColorsToJson: TJSONArray;
+    class function ColorsToJson(const Colors: array of TLayoutColor): TJSONArray;
     class function FontToJson(const Font: TMarkdownFontStyle): TJSONObject;
     class procedure AddColorPair(const Root: TJSONObject; const Name: string; const Value: TLayoutColor);
     class procedure AddSinglePair(const Root: TJSONObject; const Name: string; const Value: Single);
@@ -243,6 +245,7 @@ type
     procedure ApplyThemeData(const Data: TThemeData);
     class function ReadHeadingFonts(const Root: TJSONObject): THeadingFontArray;
     class function ReadSpacings(const Root: TJSONObject; const Name: string): THeadingSpacingArray;
+    class function ReadHeadingColors(const Root: TJSONObject; const Defaults: THeadingColorArray): THeadingColorArray;
     class function ReadPalette(const Root: TJSONObject): TArray<TLayoutColor>;
     class function PresetMatching(const BackgroundColor: TLayoutColor): TMarkdownThemePreset;
     class function ReadTokenColors(const Root: TJSONObject; const Defaults: TTokenColorArray): TTokenColorArray;
@@ -267,6 +270,8 @@ type
     procedure SetHeadingSpacingAbove(const Level: Integer; const Value: Single);
     function GetHeadingSpacingBelow(const Level: Integer): Single;
     procedure SetHeadingSpacingBelow(const Level: Integer; const Value: Single);
+    function GetHeadingColor(const Level: Integer): TLayoutColor;
+    procedure SetHeadingColor(const Level: Integer; const Value: TLayoutColor);
     procedure ValidateHeadingLevel(const Level: Integer);
     function GetTokenColor(const Kind: TSyntaxTokenKind): TLayoutColor;
     procedure SetTokenColor(const Kind: TSyntaxTokenKind; const Value: TLayoutColor);
@@ -274,6 +279,11 @@ type
     procedure SetAlertColor(const Kind: TMarkdownAlertKind; const Value: TLayoutColor);
 
   public
+    const
+      // The value of a heading level without a colour of its own: the heading
+      // takes the colour of the text around it, also inside a block quote.
+      InheritedColor = TLayoutColor(0);
+
     class function CreateLight: TMarkdownTheme;
     class function CreateDark: TMarkdownTheme;
     class function CreatePreset(const Preset: TMarkdownThemePreset): TMarkdownTheme;
@@ -296,6 +306,8 @@ type
     property HeadingFonts[const Level: Integer]: TMarkdownFontStyle read GetHeadingFont write SetHeadingFont;
     property HeadingSpacingAbove[const Level: Integer]: Single read GetHeadingSpacingAbove write SetHeadingSpacingAbove;
     property HeadingSpacingBelow[const Level: Integer]: Single read GetHeadingSpacingBelow write SetHeadingSpacingBelow;
+    // InheritedColor unless set. Links and code spans in a heading keep their own colour.
+    property HeadingColors[const Level: Integer]: TLayoutColor read GetHeadingColor write SetHeadingColor;
     property TextColor: TLayoutColor read FTextColor write FTextColor;
     property BackgroundColor: TLayoutColor read FBackgroundColor write FBackgroundColor;
     property LinkColor: TLayoutColor read FLinkColor write FLinkColor;
@@ -400,6 +412,7 @@ begin
     FHeadingFonts[Level] := TMarkdownFontStyle.Create(DefaultTextFamilyName, DefaultHeadingSizes[Level], True);
     FHeadingSpacingsAbove[Level] := DefaultHeadingSpacingsAbove[Level];
     FHeadingSpacingsBelow[Level] := DefaultHeadingSpacingsBelow[Level];
+    FHeadingColors[Level] := InheritedColor;
   end;
 
   FBlockSpacing := DefaultBlockSpacing;
@@ -520,6 +533,7 @@ begin
     Root.AddPair(HeadingFontsKey, HeadingFontsToJson);
     Root.AddPair(HeadingSpacingsAboveKey, SpacingsToJson(FHeadingSpacingsAbove));
     Root.AddPair(HeadingSpacingsBelowKey, SpacingsToJson(FHeadingSpacingsBelow));
+    Root.AddPair(HeadingColorsKey, ColorsToJson(FHeadingColors));
 
     AddColorPair(Root, TextColorKey, FTextColor);
     AddColorPair(Root, BackgroundColorKey, FBackgroundColor);
@@ -536,7 +550,7 @@ begin
     AddColorPair(Root, DiffInsertedBackgroundColorKey, FDiffInsertedBackgroundColor);
     AddColorPair(Root, DiffDeletedBackgroundColorKey, FDiffDeletedBackgroundColor);
     AddColorPair(Root, MarkBackgroundColorKey, FMarkBackgroundColor);
-    Root.AddPair(AlertColorsKey, AlertColorsToJson);
+    Root.AddPair(AlertColorsKey, ColorsToJson(FAlertColors));
 
     AddSinglePair(Root, BlockSpacingKey, FBlockSpacing);
     AddSinglePair(Root, ListIndentKey, FListIndent);
@@ -557,8 +571,8 @@ begin
     AddColorPair(Root, ChartBackgroundColorKey, FChartBackgroundColor);
     AddColorPair(Root, ChartGridLineColorKey, FChartGridLineColor);
     AddColorPair(Root, ChartTextColorKey, FChartTextColor);
-    Root.AddPair(ChartPaletteKey, PaletteToJson);
-    Root.AddPair(CodeTokenColorsKey, TokenColorsToJson);
+    Root.AddPair(ChartPaletteKey, ColorsToJson(FChartPalette));
+    Root.AddPair(CodeTokenColorsKey, ColorsToJson(FTokenColors));
 
     Result := Root.ToJSON;
   finally
@@ -586,33 +600,14 @@ begin
   end;
 end;
 
-function TMarkdownTheme.PaletteToJson: TJSONArray;
+class function TMarkdownTheme.ColorsToJson(const Colors: array of TLayoutColor): TJSONArray;
 begin
   Result := TJSONArray.Create;
 
-  for var Color in FChartPalette do
+  for var Color in Colors do
   begin
-    Result.AddElement(TJSONNumber.Create(Int64(Color)));
-  end;
-end;
-
-function TMarkdownTheme.TokenColorsToJson: TJSONArray;
-begin
-  Result := TJSONArray.Create;
-
-  for var Kind := Low(TSyntaxTokenKind) to High(TSyntaxTokenKind) do
-  begin
-    Result.AddElement(TJSONNumber.Create(Int64(FTokenColors[Kind])));
-  end;
-end;
-
-function TMarkdownTheme.AlertColorsToJson: TJSONArray;
-begin
-  Result := TJSONArray.Create;
-
-  for var Kind := Low(TMarkdownAlertKind) to High(TMarkdownAlertKind) do
-  begin
-    Result.AddElement(TJSONNumber.Create(Int64(FAlertColors[Kind])));
+    const Number = TJSONNumber.Create(Int64(Color));
+    Result.AddElement(Number);
   end;
 end;
 
@@ -710,6 +705,7 @@ begin
   const Defaults = CreatePreset(Preset);
   try
     Result.MathErrorColor := ReadColorOrDefault(Root, MathErrorColorKey, Defaults.FMathErrorColor);
+    Result.HeadingColors := ReadHeadingColors(Root, Defaults.FHeadingColors);
     Result.TokenColors := ReadTokenColors(Root, Defaults.FTokenColors);
     Result.DiffInsertedBackgroundColor := ReadColorOrDefault(Root, DiffInsertedBackgroundColorKey,
       Defaults.FDiffInsertedBackgroundColor);
@@ -744,6 +740,7 @@ begin
   FHeadingFonts := Data.HeadingFonts;
   FHeadingSpacingsAbove := Data.HeadingSpacingsAbove;
   FHeadingSpacingsBelow := Data.HeadingSpacingsBelow;
+  FHeadingColors := Data.HeadingColors;
 
   FTextColor := Data.TextColor;
   FBackgroundColor := Data.BackgroundColor;
@@ -802,6 +799,23 @@ begin
   for var Level := MinHeadingLevel to MaxHeadingLevel do
   begin
     Result[Level] := Single(RequireNumber(Spacings.Items[Level - MinHeadingLevel], Name).AsDouble);
+  end;
+end;
+
+class function TMarkdownTheme.ReadHeadingColors(const Root: TJSONObject; const Defaults: THeadingColorArray): THeadingColorArray;
+begin
+  Result := Defaults;
+
+  const Value = Root.GetValue(HeadingColorsKey);
+  const HasHeadingColors = Assigned(Value);
+  if not HasHeadingColors then
+    Exit;
+
+  const Colors = RequireArray(Root, HeadingColorsKey, HeadingLevelCount);
+  for var Level := MinHeadingLevel to MaxHeadingLevel do
+  begin
+    const Number = RequireNumber(Colors.Items[Level - MinHeadingLevel], HeadingColorsKey);
+    Result[Level] := TLayoutColor(Number.AsInt64);
   end;
 end;
 
@@ -1006,6 +1020,20 @@ begin
   ValidateHeadingLevel(Level);
 
   FHeadingSpacingsBelow[Level] := Value;
+end;
+
+function TMarkdownTheme.GetHeadingColor(const Level: Integer): TLayoutColor;
+begin
+  ValidateHeadingLevel(Level);
+
+  Result := FHeadingColors[Level];
+end;
+
+procedure TMarkdownTheme.SetHeadingColor(const Level: Integer; const Value: TLayoutColor);
+begin
+  ValidateHeadingLevel(Level);
+
+  FHeadingColors[Level] := Value;
 end;
 
 procedure TMarkdownTheme.ValidateHeadingLevel(const Level: Integer);
